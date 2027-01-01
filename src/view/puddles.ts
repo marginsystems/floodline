@@ -1,16 +1,23 @@
 export type Pool = [x: number, z: number, rx: number, rz: number]
 
-export const POOLS: readonly Pool[] = [
-  [0.05, -1.3, 0.62, 0.95],
-  [-0.08, -2.9, 0.68, 1.2],
-  [0.1, -4.7, 0.68, 1.3],
-  [-0.05, -6.7, 0.72, 1.5],
-  [0.05, -9.2, 0.8, 1.9],
-  [0, -12.4, 0.95, 2.2],
-  [-0.95, -2.1, 0.28, 0.45],
-  [0.95, -3.9, 0.3, 0.55],
-  [-0.9, -5.8, 0.3, 0.5],
-  [0.3, 0.7, 0.35, 0.4],
+export const MOST_POOLS = 4
+export const NO_POOL: Pool = [0, 100, 0.01, 0.01]
+
+export function puddleFor(index: number): Pool[] {
+  const sway = Math.sin(index * 2.4) * 0.08
+  const z = -3.2 + Math.cos(index * 1.7) * 0.2
+  const flip = index % 2 ? 1 : -1
+  return [
+    [sway, z, 0.7, 2.05],
+    [sway + 0.35 * flip, z - 1, 0.5, 0.9],
+    [sway - 0.35 * flip, z + 0.7, 0.5, 0.9],
+    [sway + 0.2 * flip, z + 1.6, 0.4, 0.6],
+  ]
+}
+
+export const TITLE_POOLS: readonly Pool[] = [
+  [0.15, -6.6, 0.75, 2.2],
+  [0.1, -9.5, 0.8, 2.4],
 ]
 
 export const LOBBY_POOLS: readonly Pool[] = [
@@ -32,6 +39,6 @@ function poolEdge(x: number, z: number, pools: readonly Pool[]): number {
   return edge
 }
 
-export function isWet(x: number, z: number, pools: readonly Pool[] = POOLS): boolean {
+export function isWet(x: number, z: number, pools: readonly Pool[]): boolean {
   return poolEdge(x, z, pools) < 1
 }

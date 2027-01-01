@@ -3,15 +3,15 @@ import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score
 import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
 import { STEP } from '../sim/world.ts'
 import { greeting, lineFor, type Moment } from './lines.ts'
+import { SIGNS, type Sign } from './signs.ts'
 
 const LESSONS: Readonly<Record<Tell, string>> = {
   none: '',
   eyes: 'Its eyes were glowing the whole way.',
-  hollow: 'The water at its feet held no reflection.',
-  mirror: 'The water at its feet showed what it really was.',
+  pin: 'It wore a red pin on its chest.',
   neck: 'It held its head tilted to one side.',
-  stretch: 'Its arms hung too long.',
-  drift: 'It glided toward you without taking a step.',
+  hollow: 'The puddle held no reflection of it.',
+  mirror: 'The puddle showed what it really was.',
   stalker: 'Something was chasing that resident. Shut the doors behind them.',
 }
 
@@ -163,6 +163,14 @@ function lesson(world: World): string {
   return isMimic(world.killer) ? `${sign} Shut them out before they change.` : sign
 }
 
+function entry(sign: Sign): HTMLElement {
+  const row = make('li', `sign sign-${sign.id}`)
+  const mark = make('i', 'mark')
+  mark.setAttribute('aria-hidden', 'true')
+  row.append(mark, make('span', 'long', sign.rule), make('span', 'short', sign.short))
+  return row
+}
+
 export function createHud(): Hud {
   const text = (id: string): HTMLElement => find(id, HTMLElement)
   const card = text('#card')
@@ -191,6 +199,7 @@ export function createHud(): Hud {
   )
   const car = make('b', 'car')
   descent.append(...rungs, car)
+  text('#signs').append(...SIGNS.map(entry))
   let timer = 0
   let swap = 0
   let pending = ''
@@ -325,7 +334,6 @@ export function createHud(): Hud {
             say(pending, world.index === 0 ? 4 : 2.6)
             pending = ''
           }
-          if (world.index === 4) say('Watch heads, arms and feet too. Never wait for them to change.', 4.5)
           break
         case 'reveal':
           pending = ''

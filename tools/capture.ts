@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core'
 import type { Staging } from '../src/debug.ts'
-import { LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
+import { FIRST_FLOOR, GROUND_FLOOR, inWater, LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
 import type { Mood } from '../src/sim/types.ts'
 import { advance, harness } from './harness.ts'
 
@@ -37,7 +37,7 @@ try {
   if (only.includes('quick')) {
     await pose(page, 'q-far', { tell: 'none', z: -7.5, cast: 'clerk', mood: 'calm' })
     await pose(page, 'q-human', { tell: 'none', z: -3.5, cast: 'clerk', mood: 'calm' })
-    await pose(page, 'q-twist', { tell: 'eyes', z: -3, cast: 'nurse', mood: 'calm' })
+    await pose(page, 'q-eyes', { tell: 'eyes', z: -3, cast: 'nurse', mood: 'calm' })
     await pose(page, 'q-mirror', { tell: 'mirror', z: -4, cast: 'guard', mood: 'cold' })
   }
   if (only.includes('cover')) {
@@ -56,9 +56,10 @@ try {
   }
   if (wants('tells')) {
     for (const [i, tell] of TELLS.entries()) {
-      const cast = tell === 'stretch' ? 'guard' : PEOPLE[(i * 3 + 1) % PEOPLE.length]
-      await pose(page, tell, { tell, z: -3.4, cast, mood: 'calm', stop: 6 }, 300)
-      await pose(page, `${tell}-plain`, { tell: 'none', z: -3.4, cast, mood: 'calm', stop: 6 }, 300)
+      const cast = PEOPLE[(i * 3 + 1) % PEOPLE.length]
+      const puddle = inWater(tell)
+      await pose(page, tell, { tell, z: -3.6, cast, mood: 'calm', stop: 6, puddle }, 300)
+      await pose(page, `${tell}-plain`, { tell: 'none', z: -3.6, cast, mood: 'calm', stop: 6, puddle }, 300)
     }
     await pose(page, 'lunge', { tell: 'eyes', z: LUNGE_AT + 0.5, cast: 'clerk', mood: 'calm' }, 300)
     await pose(page, 'chase', { tell: 'stalker', z: -1.8 }, 300)
@@ -95,14 +96,17 @@ try {
       hook.advance(0.5)
     })
     await shot(page, 'awards', 700)
-    await page.evaluate(() => window.floodline?.skip(2))
+    await stage(page, { tell: 'none', z: -6.1, cast: 'elder', mood: 'calm', pause: 1.5 })
+    await advance(page, 0.7)
+    await shot(page, 'hesitate', 700)
     await page.evaluate(() => {
       const hook = window.floodline
       if (!hook) return
-      for (let i = 0; i < 200 && !((hook.world().visitors[0]?.paused ?? 0) > 0.5); i++) hook.advance(0.05)
+      hook.skip(hook.world().stops.findIndex((stop) => stop.visitors.length === 3))
+      for (let i = 0; i < 300 && (hook.world().visitors[0]?.z ?? -9) < -2; i++) hook.advance(0.05)
     })
-    await shot(page, 'hesitate', 700)
-    await stage(page, { tell: 'stalker', z: -9.5, stop: 17 })
+    await shot(page, 'group', 700)
+    await stage(page, { tell: 'stalker', z: -9.5, stop: FIRST_FLOOR - GROUND_FLOOR - 1 })
     await page.evaluate(() => {
       const hook = window.floodline
       if (!hook) return

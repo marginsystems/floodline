@@ -74,7 +74,6 @@ vec2 bend(vec2 uv){
     float h = hash12(vec2(row, tick));
     q.x += (h - .5) * .25 * glitch * step(.6, h);
   }
-  q.x += sin(q.y * 9. + time * 5.) * .006 * warp.w;
   return q;
 }
 
@@ -130,6 +129,10 @@ void main(){
     d.x = abs(d.x) - .017;
     float e = length(d * vec2(1., 1.5));
     c += glowColor * extra.w * ((1. - smoothstep(.004, .011, e)) * 6. + exp(-e * 60.) * .6);
+  }
+  if (warp.w > 0.) {
+    float pin = length((q - head - vec2(-.07, -.2)) * vec2(body.w, 1.));
+    c = mix(c, vec3(1.2, .03, .02) * warp.w, 1. - smoothstep(.025, .032, pin));
   }
   c = mix(applyFog(c, vWorld), c, .5 + look.x * .4);
   gl_FragColor = vec4(safe(c), alpha);
@@ -230,7 +233,7 @@ export async function loadSprites(light: Light): Promise<Maker> {
         mesh.rotation.y = -root.rotation.y
         head.set(heads[frame][0], heads[frame][1])
         body.set(frame, phase * Math.PI * 2, moving, aspect)
-        bend.set(warp.tilt, Math.min(1.3, warp.stretch * 3.4), Math.min(1, Math.abs(warp.twitch) * 2), 0)
+        bend.set(warp.tilt, Math.min(1.3, warp.stretch * 3.4), Math.min(1, Math.abs(warp.twitch) * 2), warp.pin)
         look.set(skin.look.x, skin.look.y * 0.5, turn, skin.extra.w)
         extra.set(skin.extra.x, 0, skin.extra.z * 0.5, Math.max(warp.eyes, warp.ember))
       },

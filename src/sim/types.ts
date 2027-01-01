@@ -1,6 +1,6 @@
 export type Person = 'nurse' | 'clerk' | 'elder' | 'guard' | 'hoodie' | 'courier' | 'lady' | 'worker'
 export type Cast = Person | 'stalker'
-export type Tell = 'none' | 'eyes' | 'hollow' | 'mirror' | 'neck' | 'stretch' | 'drift' | 'stalker'
+export type Tell = 'none' | 'eyes' | 'pin' | 'neck' | 'hollow' | 'mirror' | 'stalker'
 export type Phase =
   'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'exiting' | 'escaped'
 export type Mood = 'calm' | 'cold' | 'alarm' | 'dark' | 'blackout'
@@ -31,6 +31,7 @@ export interface Stop {
   mood: Mood
   visitors: Plan[]
   hint: string
+  puddle: boolean
 }
 
 export interface Rescue {

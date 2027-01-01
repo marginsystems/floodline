@@ -77,6 +77,7 @@ button:disabled {
   transform: none;
 }
 .leaving #hud,
+.leaving #notice,
 .leaving #awards,
 .leaving #descent {
   opacity: 0 !important;
@@ -315,12 +316,122 @@ h1 {
   background: #fff1dc;
   box-shadow: 0 0 8px var(--amber);
 }
-#awards {
+#notice {
   position: fixed;
   left: 24px;
-  top: 136px;
+  top: 140px;
+  box-sizing: border-box;
+  width: clamp(190px, 17vw, 250px);
+  padding-bottom: 12px;
+  border-radius: 3px;
+  background: linear-gradient(170deg, #c4b99c, #a89c80);
+  color: #2a2219;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-8px) rotate(-0.8deg);
+  transition:
+    opacity 0.6s,
+    transform 0.6s var(--ease);
+}
+.playing #notice {
+  opacity: 1;
+  transform: rotate(-0.8deg);
+}
+#notice h2 {
+  margin: 0 0 10px;
+  padding: 7px 0 6px;
+  background: #741a11;
+  color: #e6dcc6;
+  text-align: center;
+  font:
+    700 15px/1 Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#notice p {
+  margin: 0 14px 8px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+#notice .foot {
+  margin: 10px 14px 0;
+  font-style: italic;
+  font-size: 13px;
+  color: #6a170e;
+}
+#signs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+}
+.sign {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    600 14px/1.25 'Helvetica Neue',
+    Arial,
+    sans-serif;
+}
+.sign .short {
+  display: none;
+}
+.mark {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #2a2219;
+}
+.sign-eyes .mark {
+  background:
+    radial-gradient(circle at 32% 50%, #ff3b2a 0 3px, transparent 3.6px),
+    radial-gradient(circle at 68% 50%, #ff3b2a 0 3px, transparent 3.6px), #2a2219;
+}
+.sign-pin .mark {
+  background: radial-gradient(circle, #120404 0 2.5px, #fff1dc 3px 4.5px, #d8140f 5px 8.5px, #d9a53a 9px);
+}
+.sign-neck .mark {
+  background: none;
+}
+.sign-neck .mark::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 1px;
+  width: 12px;
+  height: 15px;
+  border-radius: 50%;
+  background: #2a2219;
+  transform: rotate(32deg);
+}
+.sign-neck .mark::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  bottom: 0;
+  width: 14px;
+  height: 5px;
+  border-radius: 7px 7px 1px 1px;
+  background: #2a2219;
+}
+.sign-water .mark {
+  background: linear-gradient(#2a2219 0 48%, transparent 48% 58%, #5d7f99 58%);
+}
+#awards {
+  position: fixed;
+  right: 20px;
+  top: 64px;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
   pointer-events: none;
   text-shadow: 0 1px 8px #000;
@@ -499,7 +610,7 @@ h1 {
 }
 #card #faces {
   display: grid;
-  grid-template-columns: repeat(6, 48px);
+  grid-template-columns: repeat(7, 48px);
   gap: 6px;
 }
 #faces:empty,
@@ -586,7 +697,7 @@ h1 {
     display: none;
   }
   #card #faces {
-    grid-template-columns: repeat(6, 40px);
+    grid-template-columns: repeat(7, 40px);
   }
   .face {
     width: 40px;
@@ -610,8 +721,39 @@ h1 {
     font-size: 16px;
   }
   #hint {
-    top: 116px;
+    top: 176px;
     font-size: 18px;
+  }
+  #notice {
+    left: 12px;
+    right: 12px;
+    top: 104px;
+    width: auto;
+    padding: 8px 10px;
+    transform: translateY(-8px);
+  }
+  .playing #notice {
+    transform: none;
+  }
+  #notice h2,
+  #notice p,
+  .sign .long {
+    display: none;
+  }
+  .sign .short {
+    display: inline;
+  }
+  #signs {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    padding: 0;
+  }
+  .sign {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .mark {
+    zoom: 0.85;
   }
   #hud {
     gap: 20px;
@@ -639,20 +781,21 @@ h1 {
   }
   #voice {
     left: 50%;
-    top: 172px;
-    bottom: auto;
+    top: auto;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 72px);
     width: 88vw;
     justify-items: center;
-    align-items: start;
+    align-items: end;
     transform: translateX(-50%);
   }
   .line {
-    align-items: center;
-    text-align: center;
-    padding: 8px 14px 10px;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 12px;
   }
   .said {
-    font-size: 18px;
+    font-size: 16px;
   }
   #card.over #tally {
     gap: 12px 14px;

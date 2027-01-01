@@ -1,6 +1,6 @@
 import { Group, Vector3, type PerspectiveCamera } from 'three'
 import { approach, clamp, hash, mix, smooth, wobble } from '../math.ts'
-import { isMimic, isMonster } from '../sim/route.ts'
+import { inWater, isMimic, isMonster } from '../sim/route.ts'
 import type { Cast, Visitor, World } from '../sim/types.ts'
 import { hesitating } from '../sim/world.ts'
 import { CASTERS, type Light } from './light.ts'
@@ -80,7 +80,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     pool.set(key, [...(pool.get(key) ?? []), rig])
   }
   const enlist = (v: Visitor): Actor => {
-    const split = v.tell === 'mirror' || v.tell === 'hollow'
+    const split = inWater(v.tell)
     const seen = take(v.cast, split ? MAIN_ONLY : 0, v.tell !== 'hollow')
     const mirrored = v.tell === 'mirror' ? take('stalker', MIRROR_ONLY, false) : null
     const actor = {
@@ -101,7 +101,6 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
 
   const clipFor = (v: Visitor): ClipName => {
     if (v.state === 'barred' && v.halted) return 'knock'
-    if (v.tell === 'drift' && v.state === 'walking' && v.shown === 0) return 'idle'
     if (isMimic(v) && v.state === 'walking' && v.shown > 0) return 'lunge'
     if (v.state === 'walking' && v.pause > 0 && v.velocity < v.speed * 0.45) return 'idle'
     return v.gait
@@ -124,7 +123,6 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     let dark = leaving ? 0 : 1 - lit * Math.max(smooth(0.7, 1.5, v.age), smooth(-6.5, -5.5, z))
     let turn = 0
     let glow = 0
-    let lift = 0
     Object.assign(warp, {
       swell: 0,
       tilt: 0,
@@ -138,6 +136,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       scream: 0,
       eyes: 0,
       ember: 0,
+      pin: 0,
     })
     warp.fear = leaving ? 0 : v.running ? 1 : v.state === 'boarding' ? 0.2 : v.state === 'barred' ? 1 : 0.5
     const lid = (t + v.id * 1.3) % 3.7
@@ -171,17 +170,13 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       case 'neck':
         warp.tilt = side * (0.42 * strength + 0.6 * snap)
         break
-      case 'stretch':
-        warp.stretch = 0.13 * strength + 0.25 * snap
-        warp.reach = 0.55 * strength + 0.3 * snap
+      case 'pin':
+        warp.pin = shown > 0 ? 0 : 1 - dark * 0.85
         break
       case 'eyes':
         warp.ember = shown > 0 ? 0 : (1 + 0.15 * Math.sin(t * 3 + v.id)) * strength * early
         warp.eyes = 1.3 * shown
         warp.blink = 0
-        break
-      case 'drift':
-        lift = (0.1 * strength + 0.02 * Math.sin(t * 2.5)) * (1 - snap)
         break
       case 'stalker':
         dark = mirror ? 0 : Math.max(dark * 0.5, 0.3)
@@ -210,7 +205,6 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       warp.scream = 1
       dark = 0
     }
-    rig.root.position.y = lift
     let fade = smooth(0, 0.6, v.age)
     if (leaving) fade = 1 - smooth(actors.exit - 0.4, actors.exit - 2.4, z)
     if (v.state === 'boarding') fade = 1 - smooth(1.5, 2, z)

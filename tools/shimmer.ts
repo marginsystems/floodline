@@ -76,7 +76,11 @@ try {
     window.floodline?.advance(2.4)
   })
   await record('start')
-  const empty = await page.evaluate(() => window.floodline?.world().stops.findIndex((s) => !s.visitors.length) ?? 0)
+  const empty = 3
+  await page.evaluate((index) => {
+    const stop = window.floodline?.world().stops[index]
+    if (stop) Object.assign(stop, { visitors: [], puddle: true })
+  }, empty)
   for (const smooth of [true, false]) {
     await page.evaluate(
       ([index, on]) => {

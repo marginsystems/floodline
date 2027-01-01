@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import sheets from '../src/generated/cast.json' with { type: 'json' }
 import { decodeField, emptyCube, readBakeInfo, sampleField, type Grid } from '../src/view/field.ts'
-import { isWet } from '../src/view/puddles.ts'
+import { isWet, MOST_POOLS, puddleFor } from '../src/view/puddles.ts'
 
 const root = join(import.meta.dirname, '..')
 const info = readBakeInfo(JSON.parse(readFileSync(join(root, 'public/bake/bake.json'), 'utf8')))
@@ -58,6 +58,13 @@ test('the lobby has a sky, an exit and the same bake as the corridor', () => {
   assert.ok(cube.some((v) => v > 0.001))
 })
 
-test('water lies under the walk so reflections can be read', () => {
-  for (let z = -9; z <= -1; z += 0.25) for (const x of [-0.25, 0, 0.25]) assert.ok(isWet(x, z), `dry at ${x},${z}`)
+test('a puddle lies across the walk and leaves the rest of the corridor dry', () => {
+  for (let index = 0; index < 20; index++) {
+    const pools = puddleFor(index)
+    assert.ok(pools.length <= MOST_POOLS)
+    for (let z = -4.2; z <= -2.4; z += 0.2)
+      for (const x of [-0.25, 0, 0.25]) assert.ok(isWet(x, z, pools), `dry at ${x},${z} on ${index}`)
+    assert.ok(!isWet(0, -8, pools) && !isWet(0, -0.5, pools))
+  }
+  assert.ok(!isWet(0, -3, []))
 })

@@ -2,7 +2,7 @@ import { Mesh, PlaneGeometry, ShaderMaterial, Vector4 } from 'three'
 import type { Place } from './assets.ts'
 import { CASTERS, COMMON, slot, withLight, type Light } from './light.ts'
 import { FLOOR_ONLY, type Mirrors } from './optics.ts'
-import { isWet, type Pool } from './puddles.ts'
+import { isWet, NO_POOL, type Pool } from './puddles.ts'
 import { SHADING, VERTEX } from './shading.ts'
 
 const RINGS = 16
@@ -16,7 +16,7 @@ uniform sampler2D colorMap, normalMap, armMap, metalMap, metalNormal, metalArm, 
 uniform sampler2D mirrorSharp, mirrorSoft, mirrorWide;
 uniform vec4 rect, pools[${count}], rings[${RINGS}];
 uniform vec2 res;
-uniform float tile, flood, shift, bakedOn, mirrorOn, sheen, dawnKey;
+uniform float tile, flood, shift, bakedOn, mirrorOn, sheen, dawnKey, ragged, gloss;
 
 float edgeAt(vec2 p){
   float e = 9.;
@@ -52,11 +52,11 @@ void main(){
 
   float broad = fbm(p * 1.3 + shift);
   float fine = (fbm(p * 6.) - .5) * resolved(6., foot);
-  float edge = edgeAt(p) + (broad - .52) * .8 + fine * .16 - flood + (arm.r - .85) * .25 + cabin * .3;
+  float edge = edgeAt(p) + ((broad - .52) * .8 + fine * .16 + (arm.r - .85) * .25) * ragged - flood + cabin * .3;
   float soft = max(.03, foot * 1.5);
   float wet = (1. - smoothstep(1. - soft, 1. + soft, edge)) * (1. - sill);
   float lane = (1. - smoothstep(.5 + dawnKey * 3., 1.3 + dawnKey * 3., abs(p.x))) * (1. - cabin);
-  float dampness = max(1. - smoothstep(1., 2., edge), lane * sheen * (.7 + .6 * broad)) * mix(1., .4, cabin);
+  float dampness = max(1. - smoothstep(1., 1. + ragged, edge), lane * sheen * (.7 + .6 * broad)) * mix(1., .4, cabin);
   dampness = clamp(dampness, 0., 1.);
   albedo *= mix(1., .55, dampness) * mix(1., .65, wet);
 
@@ -105,7 +105,7 @@ void main(){
   vec2 ruv = suv + vec2(n.x, n.z) * mix(.04, .22, wet);
   float blur = mix(mix(.85, .4, dampness), .06 + min(.3, length(slope)), wet);
   vec3 refl = mirrored(ruv, blur) * mirrorOn;
-  float dryW = (.08 + dampness * .5) * (.3 + .7 * fres) * mix(1., .5, cabin) * mix(.6, 1.2, arm.r);
+  float dryW = (.08 * gloss + dampness * .5) * (.3 + .7 * fres) * mix(1., .5, cabin) * mix(.6, 1.2, arm.r);
   vec3 smear = wet < .99 ? mix(refl, streak(ruv) * mirrorOn, .7) : refl;
   float wetW = .65 + .35 * fres;
   vec3 water = c * .35 + refl * wetW * mix(.6, 1., contact);
@@ -115,9 +115,9 @@ void main(){
 
 interface Floor {
   mesh: Mesh
-  flood: { value: number }
   shift: { value: number }
   mirrorOn: { value: number }
+  fill(pools: readonly Pool[]): void
   splash(x: number, z: number, strength: number): boolean
 }
 
@@ -128,6 +128,7 @@ export function createFloor(
   mirrors: Mirrors,
   pools: readonly Pool[],
   sheen: number,
+  slots = pools.length,
 ): Floor {
   const { min, max, tile } = place.info.floor
   const rings = Array.from({ length: RINGS }, () => new Vector4(0, 0, -10, 0))
@@ -135,9 +136,12 @@ export function createFloor(
   const shift = { value: 0 }
   const mirrorOn = { value: 1 }
   let next = 0
+  const dawn = place.info.sky ? 1 : 0
+  let held = pools
+  const shapes = Array.from({ length: slots }, (_, i) => new Vector4(...(pools[i] ?? NO_POOL)))
   const material = new ShaderMaterial({
     vertexShader: VERTEX,
-    fragmentShader: floorShader(pools.length),
+    fragmentShader: floorShader(slots),
     uniforms: withLight(light, {
       colorMap: slot(place.floor.color),
       normalMap: slot(place.floor.normal),
@@ -151,7 +155,7 @@ export function createFloor(
       mirrorSoft: slot(mirrors.soft),
       mirrorWide: slot(mirrors.wide),
       rect: { value: new Vector4(min[0], min[1], max[0] - min[0], max[1] - min[1]) },
-      pools: { value: pools.map((pool) => new Vector4(...pool)) },
+      pools: { value: shapes },
       rings: { value: rings },
       res: { value: mirrors.size },
       tile: { value: tile },
@@ -160,7 +164,9 @@ export function createFloor(
       bakedOn,
       mirrorOn,
       sheen: { value: sheen },
-      dawnKey: { value: place.info.sky ? 1 : 0 },
+      dawnKey: { value: dawn },
+      ragged: { value: dawn ? 1 : 0.45 },
+      gloss: { value: dawn ? 1 : 0.25 },
     }),
   })
   const geometry = new PlaneGeometry(max[0] - min[0], max[1] - min[1])
@@ -170,11 +176,15 @@ export function createFloor(
   mesh.layers.set(FLOOR_ONLY)
   return {
     mesh,
-    flood,
     shift,
     mirrorOn,
+    fill(next) {
+      held = next
+      shapes.forEach((shape, i) => shape.set(...(next[i] ?? NO_POOL)))
+      for (const ring of rings) ring.z = -10
+    },
     splash(x, z, strength) {
-      if (!isWet(x, z, pools)) return false
+      if (!isWet(x, z, held)) return false
       rings[next++ % RINGS].set(x, z, light.time.value, strength)
       return true
     },

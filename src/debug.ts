@@ -1,4 +1,4 @@
-import { arrival, GROUND_FLOOR, isMonster, LUNGE_AT, SILL_Z } from './sim/route.ts'
+import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, SILL_Z } from './sim/route.ts'
 import { streakBonus } from './sim/score.ts'
 import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
 import { step } from './sim/world.ts'
@@ -17,6 +17,7 @@ export interface Staging {
   alone?: boolean
   pause?: number
   played?: boolean
+  puddle?: boolean
 }
 
 export interface Angle {
@@ -78,7 +79,7 @@ function tally(world: World, stops: Stop[]): void {
 
 export function arrange(
   world: World,
-  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played }: Staging,
+  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle }: Staging,
 ): void {
   const index =
     at ??
@@ -100,6 +101,7 @@ export function arrange(
   }
   stop.mood = mood ?? stop.mood
   stop.hint = ''
+  stop.puddle = puddle ?? inWater(tell)
   if (tell === 'stalker' && !alone) {
     if (cast && stop.visitors[0]) {
       const [lead, ...rest] = stop.visitors

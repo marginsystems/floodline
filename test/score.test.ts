@@ -29,7 +29,7 @@ test('right calls in a row earn a bonus and a wrong one ends the streak', () => 
   assert.equal(world.bonus, 10)
 })
 
-test('an empty floor leaves the streak alone and a full ride pays what it announced', () => {
+test('a full ride pays the bonus it announced', () => {
   const world = createWorld(8)
   const earned = run(world, (now) => now.phase === 'escaped')
   assert.equal(world.best, world.stops.filter((stop) => stop.visitors.length).length)
@@ -58,6 +58,8 @@ test('the rank follows rescues and retries', () => {
   world.retries = 1
   assert.equal(rank(world).grade, 'A')
   world.retries = 0
-  const grades = [9, 6, 2].map((n) => rank({ ...world, saved: world.saved.slice(0, n) }).grade)
+  const grades = [0.75, 0.5, 0.15].map(
+    (share) => rank({ ...world, saved: world.saved.slice(0, Math.round(share * world.total)) }).grade,
+  )
   assert.deepEqual(grades, ['B', 'C', 'D'])
 })

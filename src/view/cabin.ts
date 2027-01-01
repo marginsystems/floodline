@@ -52,45 +52,6 @@ function glowing(map: CanvasTexture, gain: number): MeshBasicMaterial {
   return new MeshBasicMaterial({ map, color: new Color(gain, gain, gain) })
 }
 
-function notice(): CanvasTexture {
-  const { ctx, map } = screen(512, 768)
-  ctx.fillStyle = '#cfc6ad'
-  ctx.fillRect(0, 0, 512, 768)
-  for (let i = 0; i < 14; i++) {
-    const x = (i * 197) % 512
-    const y = 300 + ((i * 211) % 468)
-    const stain = ctx.createRadialGradient(x, y, 0, x, y, 140)
-    stain.addColorStop(0, 'rgba(90,70,40,.16)')
-    stain.addColorStop(1, 'rgba(90,70,40,0)')
-    ctx.fillStyle = stain
-    ctx.fillRect(0, 0, 512, 768)
-  }
-  ctx.fillStyle = '#7d1a12'
-  ctx.fillRect(0, 0, 512, 110)
-  ctx.fillStyle = '#efe6d0'
-  ctx.font = 'bold 54px Georgia, serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('NOTICE', 256, 75)
-  ctx.fillStyle = '#231d16'
-  ctx.textAlign = 'left'
-  ctx.font = 'bold 30px Georgia, serif'
-  const lines = [
-    'To the night operator.',
-    'Let the residents in.',
-    'Shut the doors on',
-    'anything that:',
-    '- has glowing eyes',
-    '- has no reflection',
-    '- lies in the water',
-    '- tilts its head',
-    '- has long arms',
-    '- glides, not walks',
-  ]
-  lines.forEach((line, i) => ctx.fillText(line, 36, 172 + i * 56))
-  map.needsUpdate = true
-  return map
-}
-
 export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
   const group = new Group()
   const steel = surfaces.probed(assets.metal, [0, 1.3, 0.5], {
@@ -216,16 +177,6 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
   const button = new Mesh(new BoxGeometry(0.25, 0.147, 0.04), [rim, rim, rim, rim, face, rim])
   button.position.set(0, -0.3, 0.06)
   panel.add(button)
-
-  const paper = notice()
-  const sheet = surfaces.probed({ ...assets.metal, color: paper, normal: assets.metal.normal }, [-0.88, 1.3, 0.5], {
-    tint: [0.8, 0.8, 0.8],
-    rough: 1.6,
-    bump: 0,
-  })
-  sheet.gain = 0.5
-  const note = part(group, new PlaneGeometry(0.26, 0.39), sheet.material, [-0.88, 1.3, 0.075])
-  note.rotation.z = 0.04
 
   let shown = ''
   return {

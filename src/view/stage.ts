@@ -14,7 +14,7 @@ import { createLight } from './light.ts'
 import { LOOKS } from './moods.ts'
 import { createOptics, FLOOR_ONLY, MAIN_ONLY, type Report } from './optics.ts'
 import { CAST } from './people.ts'
-import { LOBBY_POOLS, POOLS } from './puddles.ts'
+import { isWet, LOBBY_POOLS, MOST_POOLS, puddleFor, TITLE_POOLS, type Pool } from './puddles.ts'
 import { createRig, type Maker } from './rig.ts'
 import { createShadows } from './shadows.ts'
 import { loadSprites } from './sprite.ts'
@@ -80,8 +80,9 @@ export async function createStage(
       light,
       surfaces.bakedOn,
       optics.mirrors,
-      below ? LOBBY_POOLS : POOLS,
-      below ? 0.9 : 0.6,
+      below ? LOBBY_POOLS : TITLE_POOLS,
+      below ? 0.9 : 0,
+      below ? LOBBY_POOLS.length : MOST_POOLS,
     )
     floor.mirrorOn.value = mirrorOn
     const air = createAir(light, place.info)
@@ -91,6 +92,11 @@ export async function createStage(
     return { place, group, floor, air }
   }
   const hall = build(assets.hall)
+  const pour = (pools: readonly Pool[]): void => {
+    hall.floor.fill(pools)
+    hall.air.dripOver((x, z) => isWet(x, z, pools))
+  }
+  pour(TITLE_POOLS)
   let lobby: Scenery | null = null
   let here = hall
 
@@ -222,8 +228,8 @@ export async function createStage(
           since = 0
           const depth = world.index / world.stops.length
           hall.floor.shift.value = world.index * 3.7
-          hall.floor.flood.value = -0.06 + depth * 0.25
-          surfaces.damp.value = 0.4 + depth * 0.6
+          pour(event.stop.puddle ? puddleFor(world.index) : [])
+          surfaces.damp.value = (event.stop.puddle ? 0.5 : 0.2) + depth * 0.3
           director.jolt(0.2)
           if (mood === 'blackout' || mood === 'dark' || world.index === world.stops.length - 1)
             nextStorm = Math.min(nextStorm, light.time.value + 1.1)

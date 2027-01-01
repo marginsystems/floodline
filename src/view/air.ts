@@ -86,7 +86,7 @@ void main(){
   } else if (seed.w > .5) {
     float t = fract(time * seed.x + seed.y) / seed.x;
     p.y = 2.7 - 4.9 * t * t;
-    vAlpha = step(0., p.y) * .35;
+    vAlpha = step(0., p.y) * .35 * step(seed.w, 1.1);
     size = .14;
   } else {
     p += vec3(sin(time * .3 + seed.x * 40.), sin(time * .21 + seed.y * 30.) * .6, cos(time * .25 + seed.z * 20.)) * .25;
@@ -125,6 +125,7 @@ interface Air {
   drips: Drip[]
   scale: { value: number }
   burst(x: number, z: number, strength: number): void
+  dripOver(wet: (x: number, z: number) => boolean): void
 }
 
 export const FALL_TIME = Math.sqrt(2.7 / 4.9)
@@ -219,6 +220,10 @@ export function createAir(light: Light, info: BakeInfo): Air {
     group,
     drips,
     scale,
+    dripOver(wet) {
+      drips.forEach((drip, i) => how.setW(motes + i, wet(drip.x, drip.z) ? 1 : 1.25))
+      how.needsUpdate = true
+    },
     burst(x, z, strength) {
       const n = Math.round(8 * strength)
       for (let k = 0; k < n; k++) {

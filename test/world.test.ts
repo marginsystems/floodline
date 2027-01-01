@@ -8,6 +8,7 @@ import {
   exposure,
   FIRST_FLOOR,
   GROUND_FLOOR,
+  inWater,
   isMimic,
   isMonster,
   SILL_Z,
@@ -70,9 +71,11 @@ test('every mimic gives several seconds to spot its sign before it transforms', 
           `${tell} is missing`,
         )
       for (const plan of mimics) assert.ok(exposure(plan) > 4, `${plan.cast} shows for ${exposure(plan)} s`)
-      for (const { visitors } of stops)
-        if (visitors.length === 2 && isMimic(visitors[1]))
-          assert.ok(visitors[1].delay + exposure(visitors[1]) - arrival(visitors[0]) > 2)
+      for (const { visitors } of stops) {
+        const last = visitors[visitors.length - 1]
+        if (visitors.length > 1 && isMimic(last))
+          assert.ok(last.delay + exposure(last) - arrival(visitors[visitors.length - 2]) > 2)
+      }
     }
 })
 
@@ -121,22 +124,36 @@ test('the automatic player shuts mimics out before they transform', () => {
   assert.ok(!events.some((event) => event.type === 'reveal' && isMimic(event.visitor)))
 })
 
-test('a drifting mimic makes no footsteps', () => {
-  const world = createWorld(3)
-  world.index = world.stops.findIndex((stop) => stop.visitors[0]?.tell === 'drift')
-  world.phase = 'travel'
-  const events = until(
-    world,
-    (now) => now.visitors.some((v) => v.shown > 0),
-    () => false,
-  )
-  assert.ok(!events.slice(0, -1).some((event) => event.type === 'step'))
+test('only some floors have a puddle, and few mimics hide in one', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const stops = createRoute(seed, uneven())
+    const wet = stops.filter((stop) => stop.puddle)
+    const hidden = stops.filter((stop) => stop.visitors.some((plan) => inWater(plan.tell)))
+    assert.ok(wet.length >= 3 && wet.length <= stops.length / 2, `${wet.length} wet floors`)
+    assert.ok(hidden.length >= 1 && hidden.length <= 2)
+    assert.ok(hidden.every((stop) => stop.puddle))
+    assert.ok(wet.length > hidden.length)
+    assert.ok(wet.some((stop) => !stop.visitors.some(isMonster)))
+  }
+})
+
+test('each floor sends one to three visitors, with any mimic last', () => {
+  const sizes = new Set<number>()
+  for (let seed = 1; seed <= 20; seed++)
+    for (const { visitors } of createRoute(seed, uneven())) {
+      if (visitors.some((plan) => plan.tell === 'stalker')) continue
+      sizes.add(visitors.length)
+      assert.ok(visitors.length >= 1 && visitors.length <= 3)
+      assert.equal(new Set(visitors.map((plan) => plan.cast)).size, visitors.length)
+      visitors.slice(0, -1).forEach((plan) => assert.ok(!isMonster(plan) && plan.pause === 0))
+    }
+  assert.deepEqual([...sizes].sort(), [1, 2, 3])
 })
 
 test('whoever follows arrives after the one in front', () => {
   for (let seed = 1; seed <= 20; seed++)
     for (const { visitors } of createRoute(seed, uneven()))
-      if (visitors.length === 2) assert.ok(arrival(visitors[1]) - arrival(visitors[0]) > 1)
+      visitors.slice(1).forEach((plan, i) => assert.ok(arrival(plan) - arrival(visitors[i]) > 1))
 })
 
 test('never closing lets a monster in', () => {
@@ -221,10 +238,10 @@ function until(world: World, done: (world: World) => boolean, choose = careful):
   return events
 }
 
-test('every ride has 18 stops and ends with a chase', () => {
+test('every ride has 14 stops and ends with a chase', () => {
   for (let seed = 1; seed <= 10; seed++) {
     const stops = createRoute(seed, uneven())
-    assert.equal(stops.length, 18)
+    assert.equal(stops.length, 14)
     const last = stops[stops.length - 1].visitors
     assert.equal(last.length, 2)
     assert.ok(last[0].running && !isMonster(last[0]))
@@ -247,15 +264,15 @@ test('residents and one mimic hesitate on every ride', () => {
 
 test('a hesitating resident stands still and then walks on', () => {
   const world = createWorld(6)
-  until(world, (now) => now.visitors.some(hesitating))
-  const visitor = world.visitors[0]
+  until(world, (now) => now.visitors.some((v) => hesitating(v) && !isMonster(v)))
+  const visitor = world.visitors[world.visitors.length - 1]
   const at = visitor.z
   const began = world.tick
   until(world, () => !hesitating(visitor))
   assert.ok(Math.abs(visitor.z - at) < 0.05)
   assert.ok(Math.abs((world.tick - began) / 60 - visitor.pause) < 0.1)
   until(world, () => visitor.state === 'boarding')
-  const plan = world.stops[world.index].visitors[0]
+  const plan = world.stops[world.index].visitors[world.visitors.length - 1]
   assert.ok(Math.abs(visitor.age + plan.delay - arrival(plan)) < 0.15)
 })
 
@@ -280,8 +297,8 @@ test('someone shut out before appearing is still reported', () => {
   assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
 })
 
-test('only residents with free arms get the long arms sign', () => {
+test('only residents with a clear chest wear the pin', () => {
   for (let seed = 1; seed <= 30; seed++)
     for (const plan of createRoute(seed, evenGaits()).flatMap((stop) => stop.visitors))
-      if (plan.tell === 'stretch') assert.ok(!['courier', 'hoodie', 'elder'].includes(plan.cast), plan.cast)
+      if (plan.tell === 'pin') assert.ok(!['courier', 'worker'].includes(plan.cast), plan.cast)
 })

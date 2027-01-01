@@ -131,7 +131,6 @@ function moveTo(world: World, visitor: Visitor, x: number, z: number, events: Si
   const { cycle, steps = EVEN_STEPS } = world.gaits[visitor.cast][visitor.gait]
   const before = visitor.stride
   visitor.stride += moved / cycle
-  if (visitor.tell === 'drift' && visitor.shown === 0) return
   if (steps.some((at) => Math.floor(visitor.stride - at) !== Math.floor(before - at)))
     events.push({ type: 'step', visitor })
 }

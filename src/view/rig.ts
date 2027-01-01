@@ -20,6 +20,7 @@ import type { Cast } from '../sim/types.ts'
 import type { Model } from './assets.ts'
 import type { Light } from './light.ts'
 import { BODIES, CLIPS, type ClipName } from './people.ts'
+import { createPin } from './pin.ts'
 import { CASTER_LAYER } from './shadows.ts'
 import { createBlend, type Blend } from './blend.ts'
 import { createSkin, type Look } from './skin.ts'
@@ -39,6 +40,7 @@ interface Warp {
   blink: number
   eyes: number
   ember: number
+  pin: number
 }
 
 export interface Rig {
@@ -146,6 +148,7 @@ export function stillWarp(): Warp {
     blink: 0,
     eyes: 0,
     ember: 0,
+    pin: 0,
   }
 }
 
@@ -217,6 +220,9 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
     })
   const eyes = dots(glowMat, 0.075, 1)
   const embers = dots(emberMat, 0.08, 1.5)
+
+  const chest = joints.get('Spine2')?.node
+  const pin = chest && cast !== 'stalker' ? createPin(scene, chest, layer) : null
 
   const warp = stillWarp()
 
@@ -317,6 +323,7 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       face('blink', warp.blink)
       glowMat.color.copy(skin.glow).multiplyScalar(warp.eyes * 3.5)
       for (const eye of eyes) eye.visible = warp.eyes > 0.01
+      pin?.show(skin.extra.w > 0.5 ? warp.pin : 0)
       emberMat.color.setRGB(1.6 * warp.ember, 0.01 * warp.ember, 0)
       emberMat.opacity = Math.min(1, warp.ember * 2) * skin.extra.w
       const far = Math.min(1.25, Math.max(0.7, 0.55 - root.position.z * 0.12))

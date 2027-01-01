@@ -10,11 +10,17 @@
   <body>
     <canvas id="game" aria-label="View from inside the elevator"></canvas>
     <div id="hud">
-      <div class="readout"><span class="label">Floor</span><span id="floor">19</span></div>
+      <div class="readout"><span class="label">Floor</span><span id="floor"></span></div>
       <div class="readout"><span class="label">Saved</span><span id="saved">0</span></div>
       <div class="readout"><span class="label">Score</span><span id="points">0</span></div>
     </div>
     <div id="descent" aria-hidden="true"></div>
+    <aside id="notice" aria-label="Signs of a monster">
+      <h2>Notice</h2>
+      <p>Shut the doors on anyone with</p>
+      <ul id="signs"></ul>
+      <p class="foot">Decide before they change.</p>
+    </aside>
     <div id="awards" aria-live="polite"></div>
     <p id="hint" role="status"></p>
     <div id="voice" aria-live="polite"></div>
@@ -29,10 +35,9 @@
       <h1 id="title">Floodline</h1>
       <p id="body">The storm has cut the power. Ride down one floor at a time and bring the residents to the ground. Some of the things walking toward you only look like them.</p>
       <ul id="rules">
-        <li><b>Wait</b> and they step inside.</li>
+        <li>One to three visitors come on each floor. <b>Wait</b> and they step inside.</li>
         <li><b>Press</b> to shut the doors on anything wrong.</li>
-        <li>Look for small signs: glowing eyes, a missing or false reflection, a tilted head, arms too long, feet that glide.</li>
-        <li>Decide before they change. Once they do, it is too late.</li>
+        <li>The notice on screen lists the signs. Decide before they change.</li>
       </ul>
       <div id="rank"></div>
       <dl id="tally"></dl>
