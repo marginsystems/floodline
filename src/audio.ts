@@ -350,10 +350,8 @@ export function createSound(
           break
         }
         case 'reveal':
-          if (event.visitor.tell !== 'mirror' && event.visitor.tell !== 'hollow') {
-            play('horror_reveal_sting', { gain: 0.45, rate: 0.9 + Math.random() * 0.2 })
-            play('breaker_trip', { gain: 0.25, length: 0.6 }, true)
-          }
+          play('horror_reveal_sting', { gain: 0.45, rate: 0.9 + Math.random() * 0.2 })
+          play('breaker_trip', { gain: 0.25, length: 0.6 }, true)
           break
         case 'board':
           tone(392, 0.6, 0.06, 0, 'triangle')

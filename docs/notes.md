@@ -10,29 +10,35 @@ The rules run 60 steps a second. A frame draws between the last two steps, so mo
 
 Chance comes from the seed handed to `createWorld`. The same seed and the same presses give the same run, which makes replays and the tests possible.
 
-A ride has 18 stops and 12 residents. It starts on floor 19 and every stop is exactly one floor lower, down to floor 2. The last ride ends on the ground floor, shown as G. The first four stops are fixed so that a new player meets a resident, an obvious mimic, another resident and a subtler mimic. The last stop is always a chase. The rest are shuffled in two halves. Residents are drawn from a shuffled bag, so all eight appear before one repeats.
+A ride has 18 stops and 12 residents. It starts on floor 19 and every stop is exactly one floor lower, down to floor 2. The last ride ends on the ground floor, shown as G. The first four stops are fixed so that a new player meets a resident, a mimic with glowing eyes, another resident and a mimic without a reflection. On both of those floors an unhurried walker comes and a hint names the sign once it is 6.5 m away. The last stop is always a chase. The rest are shuffled in two halves. Residents are drawn from a shuffled bag, so all eight appear before one repeats.
 
-Each character walks at the speed its clip was captured at, times 1.05 on the first floor rising to 1.2 on the last. A mimic that switches to its creep slows to at most 1.35 times the creep's own speed. The starting point is chosen so the walk takes 5.6 s early on and 4.4 s later, but never farther than 11 m. A mimic gives itself away 2.8 s before the sill on the first floor and 1.5 s on the last, clamped to between 2 and 5.5 m. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
+Each character walks at the speed its clip was captured at on the first floor, rising to 1.1 times that on the last. The starting point is chosen so the walk takes 6.6 s early on, 5.6 s later and 7.5 s on the two floors that teach a sign, but never farther than 11 m. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
 
 A press while the doors are still opening shuts them at once from where they stand.
 
-Three residents and one mimic on each ride hesitate: they slow down, stand for 0.9 to 1.3 s about halfway along, look back and walk on. The mimic is drawn from the `eyes`, `stretch` and `mirror` tells and always stops before it shows itself. Because both kinds do it, stopping proves nothing. Braking and starting again take 4 m/s², and `arrival` counts the time that costs.
+Three residents and one mimic on each ride hesitate: they slow down, stand for 0.9 to 1.3 s about halfway along, look back and walk on. The mimic is drawn from the `neck`, `stretch` and `mirror` tells. Because both kinds do it, stopping proves nothing. Braking and starting again take 4 m/s², and `arrival` counts the time that costs.
 
 On two late floors the power is out. The lamps stay nearly dark, the cabin beam is stronger and lightning comes every two to four seconds. One of these floors holds a lone stalker that charges after 1.8 s, the other a hesitating resident, so a blackout alone does not say what to do.
 
 When nobody is left to come, the doors shut by themselves after 1.1 s, or after 4 s on an empty floor. A monster shut out rushes the doors and pounds. A resident shut out close by walks up and knocks. Both stop in front of a door window. The elevator waits for that, at most 4 s.
 
+## Signs
+
+The player has to judge a visitor before it transforms. A mimic looks, walks, speaks and glances around like the resident it copies, except for one small sign that shows for the whole approach, more than 4 s. No sound, flicker or screen effect comes with it. Every ride holds all six signs, and the seventh mimic, which follows a resident in, repeats one of the first four. It arrives 3.2 s behind that resident so there is time to look again.
+
+1.2 m before the sill the mimic transforms and lunges the rest of the way in 0.3 s. That is about as long as a person needs to react, so waiting for the transformation almost always loses. A mimic shut out in time transforms outside and rushes the doors, which confirms the call. The death screen names the sign that was missed. The automatic player in `src/sim/pilot.ts` presses before the transformation.
+
 | Tell | What the player sees |
 | --- | --- |
-| `twist` | the face and body turn, the arms lengthen and the walk becomes a creep |
-| `neck` | the head leans in the dark, then snaps sideways |
-| `stretch` | the spine, neck and arms grow long |
-| `eyes` | red eyes in the silhouette, then brief flashes of the true face |
-| `mirror` | the body looks human, the reflection in the water is the stalker in red |
-| `hollow` | no reflection, and the feet drift off the floor |
+| `eyes` | two small red points of light in an otherwise normal face |
+| `hollow` | no reflection in the water and no shadow |
+| `mirror` | the reflection in the water is the stalker in red |
+| `neck` | the head is held tilted to one side |
+| `stretch` | the arms hang too long and the body is a little drawn out |
+| `drift` | the body glides forward just above the floor without a step or a footstep |
 | `stalker` | the stalker runs behind a fleeing resident, 1.8 s to 1.3 s behind, or charges alone in a blackout. In a chase it sets off with the resident from as far as 13.5 m, so it is in view early |
 
-The two water tells show from the start and trigger no sound, flicker or screen effect, so only the water gives them away.
+The glow, the tilt, the stretch and the height of the glide shrink from 1.2 times their base on the first floor to 0.9 on the last. The `stretch` sign goes only to residents whose arms hang free, because it cannot be read on someone holding a parcel or keeping both hands in a pocket. The stalker wears no disguise, so chases stay a test of timing. The `creep` clips in the character files are now used only by the stalker in the reflection.
 
 On the ground floor up to seven saved residents walk out past the camera in single file, different people first and the quickest in front so that nobody catches up. The tally follows once the last of them is 4 m out, after 12 s, or on a press.
 
@@ -46,7 +52,7 @@ The rank on the end screen is the share of residents saved, less one resident fo
 
 ## Lines
 
-`src/view/lines.ts` holds what visitors say. Only the first visitor on a floor speaks on the way in. Before it shows itself a mimic uses the same lines as the resident it copies, and the two water tells never speak as monsters, so the words give nothing away. Lines sit beside the doorway, or above it on a narrow screen, so that they never cover the water. Lines and points fade on the simulation clock, which keeps them in step when the game is paused.
+`src/view/lines.ts` holds what visitors say. Only the first visitor on a floor speaks on the way in. On the way in a mimic uses the same lines as the resident it copies, so the words give nothing away. It speaks as a monster only once it has been shut out. Lines sit beside the doorway, or above it on a narrow screen, so that they never cover the water. Lines and points fade on the simulation clock, which keeps them in step when the game is paused.
 
 ## Characters
 
@@ -56,7 +62,7 @@ Every locomotion clip starts on the left foot, so one phase drives all of them a
 
 The tells bend the skeleton after the mixer has posed it. The mixer skips writing a value that did not change, so `src/view/rig.ts` keeps the animated pose aside and restores it before each update. Without that, the bends would add up frame after frame.
 
-A boarding resident walks past the camera to the side and fades only in the last half metre, behind the usual view. Characters stay dark silhouettes for about the first second and a half, until the corridor lamps come on.
+A boarding resident walks past the camera to the side and fades only in the last half metre, behind the usual view. Characters stay dark silhouettes for about the first second, until the corridor lamps come on.
 
 Runners lean forward and glance back over the shoulder on the stalker's side. The turn is shared between the chest, neck and head, and is smaller for the old man so that his cane stays near the floor. The stalker leans further and reaches out while it runs.
 

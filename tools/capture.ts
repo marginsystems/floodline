@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core'
 import type { Staging } from '../src/debug.ts'
-import { PEOPLE } from '../src/sim/route.ts'
-import type { Mood, Tell } from '../src/sim/types.ts'
+import { LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
+import type { Mood } from '../src/sim/types.ts'
 import { advance, harness } from './harness.ts'
 
 const out = process.argv[2] ?? 'shots'
@@ -31,19 +31,19 @@ try {
     await shot(page, 'silhouette')
     await advance(page, 2.2)
     await shot(page, 'approach')
-    await advance(page, 2.6)
+    await advance(page, 3.6)
     await shot(page, 'boarding')
   }
   if (only.includes('quick')) {
     await pose(page, 'q-far', { tell: 'none', z: -7.5, cast: 'clerk', mood: 'calm' })
     await pose(page, 'q-human', { tell: 'none', z: -3.5, cast: 'clerk', mood: 'calm' })
-    await pose(page, 'q-twist', { tell: 'twist', z: -3, cast: 'nurse', mood: 'calm' })
+    await pose(page, 'q-twist', { tell: 'eyes', z: -3, cast: 'nurse', mood: 'calm' })
     await pose(page, 'q-mirror', { tell: 'mirror', z: -4, cast: 'guard', mood: 'cold' })
   }
   if (only.includes('cover')) {
     await page.evaluate(() => window.floodline?.toggle('grain', false))
     await pose(page, 'cover-a', { tell: 'mirror', z: -3.6, cast: 'clerk', mood: 'calm', stop: 0 })
-    await pose(page, 'cover-b', { tell: 'twist', z: -2.8, cast: 'clerk', mood: 'calm', stop: 0 })
+    await pose(page, 'cover-b', { tell: 'neck', revealAt: -4, z: -2.8, cast: 'clerk', mood: 'calm', stop: 0 })
     await pose(page, 'cover-c', { tell: 'none', z: -3, cast: 'elder', mood: 'calm', stop: 0 })
     await pose(page, 'cover-d', { tell: 'stalker', z: -2.6 })
   }
@@ -55,9 +55,12 @@ try {
     for (const mood of moods) await pose(page, `mood-${mood}`, { tell: 'none', z: -4, cast: 'lady', mood }, 300)
   }
   if (wants('tells')) {
-    const tells: Tell[] = ['twist', 'neck', 'stretch', 'mirror', 'hollow', 'eyes']
-    for (const [i, tell] of tells.entries())
-      await pose(page, tell, { tell, z: -3.4, cast: PEOPLE[(i * 3 + 1) % PEOPLE.length], mood: 'calm' }, 300)
+    for (const [i, tell] of TELLS.entries()) {
+      const cast = tell === 'stretch' ? 'guard' : PEOPLE[(i * 3 + 1) % PEOPLE.length]
+      await pose(page, tell, { tell, z: -3.4, cast, mood: 'calm', stop: 6 }, 300)
+      await pose(page, `${tell}-plain`, { tell: 'none', z: -3.4, cast, mood: 'calm', stop: 6 }, 300)
+    }
+    await pose(page, 'lunge', { tell: 'eyes', z: LUNGE_AT + 0.5, cast: 'clerk', mood: 'calm' }, 300)
     await pose(page, 'chase', { tell: 'stalker', z: -1.8 }, 300)
     await page.evaluate(() => window.floodline?.press())
     await advance(page, 0.15)
@@ -68,7 +71,7 @@ try {
     await page.evaluate(() => window.floodline?.press())
     await advance(page, 1.5)
     await shot(page, 'knock', 600)
-    await stage(page, { tell: 'twist', z: -0.4, cast: 'clerk', mood: 'calm' })
+    await stage(page, { tell: 'eyes', z: -0.4, cast: 'clerk', mood: 'calm' })
     await advance(page, 0.6)
     await shot(page, 'caught', 200)
     await advance(page, 2)
@@ -83,7 +86,7 @@ try {
     }
   }
   if (wants('polish')) {
-    await stage(page, { tell: 'twist', z: -3, cast: 'clerk', mood: 'calm', stop: 1 })
+    await stage(page, { tell: 'eyes', z: -3, cast: 'clerk', mood: 'calm', stop: 1 })
     await page.evaluate(() => {
       const hook = window.floodline
       if (!hook) return
@@ -145,7 +148,7 @@ try {
   if (wants('phone')) {
     const phone = await kit.open(390, 844, query)
     await shot(phone, 'phone-title')
-    await pose(phone, 'phone-play', { tell: 'twist', z: -3.2, mood: 'calm' })
+    await pose(phone, 'phone-play', { tell: 'eyes', z: -3.2, mood: 'calm' })
     await pose(phone, 'phone-saved', { tell: 'none', z: -0.2, cast: 'nurse', mood: 'calm' })
     await phone.evaluate(() => window.floodline?.finish(9))
     await advance(phone, 16)

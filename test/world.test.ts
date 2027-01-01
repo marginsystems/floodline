@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { pilot } from '../src/sim/pilot.ts'
-import { arrival, createRoute, evenGaits, FIRST_FLOOR, GROUND_FLOOR, isMonster, SILL_Z } from '../src/sim/route.ts'
+import {
+  arrival,
+  createRoute,
+  evenGaits,
+  exposure,
+  FIRST_FLOOR,
+  GROUND_FLOOR,
+  isMimic,
+  isMonster,
+  SILL_Z,
+  TELLS,
+} from '../src/sim/route.ts'
 import type { Gaits, SimEvent, World } from '../src/sim/types.ts'
 import { score } from '../src/sim/score.ts'
 import { createWorld, hesitating, retry, step } from '../src/sim/world.ts'
@@ -48,10 +59,78 @@ test('every route can be won with everyone aboard, whatever the gaits', () => {
     }
 })
 
-test('every mimic shows itself more than a second before the doors', () => {
-  for (const stop of createRoute(3, uneven()))
-    for (const plan of stop.visitors)
-      if (isMonster(plan)) assert.ok((SILL_Z - plan.revealAt) / plan.speed > 1.1, `${plan.tell} is too quick`)
+test('every mimic gives several seconds to spot its sign before it transforms', () => {
+  for (const gaits of [evenGaits(), uneven()])
+    for (let seed = 1; seed <= 10; seed++) {
+      const stops = createRoute(seed, gaits)
+      const mimics = stops.flatMap((stop) => stop.visitors).filter(isMimic)
+      for (const tell of TELLS)
+        assert.ok(
+          mimics.some((plan) => plan.tell === tell),
+          `${tell} is missing`,
+        )
+      for (const plan of mimics) assert.ok(exposure(plan) > 4, `${plan.cast} shows for ${exposure(plan)} s`)
+      for (const { visitors } of stops)
+        if (visitors.length === 2 && isMimic(visitors[1]))
+          assert.ok(visitors[1].delay + exposure(visitors[1]) - arrival(visitors[0]) > 2)
+    }
+})
+
+test('a mimic walks like anyone else and is inside a split second after it transforms', () => {
+  for (const gaits of [evenGaits(), uneven()]) {
+    const world = createWorld(3, gaits)
+    const mimics = world.stops.flatMap((stop, i) => (stop.visitors.some(isMimic) ? [i] : []))
+    for (const index of mimics) {
+      world.index = index
+      world.phase = 'travel'
+      world.clock = 0
+      world.killer = null
+      world.door = 0
+      until(
+        world,
+        (now) => now.phase === 'open',
+        () => false,
+      )
+      const mimic = world.visitors.find(isMimic)
+      assert.ok(mimic)
+      until(
+        world,
+        () => {
+          if (mimic.shown === 0) assert.equal(mimic.gait, 'walk')
+          return mimic.shown > 0
+        },
+        () => false,
+      )
+      assert.ok(SILL_Z - mimic.z < 1.5)
+      const began = world.tick
+      until(
+        world,
+        (now) => now.phase === 'caught',
+        () => false,
+      )
+      const seconds = (world.tick - began) / 60
+      assert.ok(seconds > 0.15 && seconds < 0.4, `${mimic.tell} took ${seconds} s`)
+    }
+  }
+})
+
+test('the automatic player shuts mimics out before they transform', () => {
+  const world = createWorld(12, uneven())
+  const events = play(world, careful)
+  assert.equal(world.phase, 'escaped')
+  assert.ok(!events.some((event) => event.type === 'reveal' && isMimic(event.visitor)))
+})
+
+test('a drifting mimic makes no footsteps', () => {
+  const world = createWorld(3)
+  world.index = world.stops.findIndex((stop) => stop.visitors[0]?.tell === 'drift')
+  world.phase = 'travel'
+  const events = until(
+    world,
+    (now) => now.visitors.some((v) => v.shown > 0),
+    () => false,
+  )
+  assert.ok(!events.slice(0, -1).some((event) => event.type === 'step'))
 })
 
 test('whoever follows arrives after the one in front', () => {
@@ -199,4 +278,10 @@ test('someone shut out before appearing is still reported', () => {
   step(world, true)
   const events = until(world, (now) => now.phase === 'shut')
   assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
+})
+
+test('only residents with free arms get the long arms sign', () => {
+  for (let seed = 1; seed <= 30; seed++)
+    for (const plan of createRoute(seed, evenGaits()).flatMap((stop) => stop.visitors))
+      if (plan.tell === 'stretch') assert.ok(!['courier', 'hoodie', 'elder'].includes(plan.cast), plan.cast)
 })

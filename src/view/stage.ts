@@ -238,7 +238,7 @@ export async function createStage(
           break
         }
         case 'reveal':
-          stutter = event.visitor.tell === 'mirror' || event.visitor.tell === 'hollow' ? 0 : 0.45
+          stutter = 0.45
           if (mood === 'blackout' && light.time.value - storm > 0.5) strike(1, 3)
           break
         case 'close':
@@ -292,7 +292,7 @@ export async function createStage(
       light.door.value = door * door * (3 - 2 * door)
 
       const lead = world.visitors.find((v) => v.state === 'walking')
-      const wake = phase === 'title' || out || (lead ? lead.age > 0.9 || lead.z > -6 : since > 1.6)
+      const wake = phase === 'title' || out || (lead ? lead.age > 0.6 || lead.z > -6.5 : since > 1.6)
       if ((phase === 'open' || phase === 'opening' || phase === 'title' || out) && wake)
         power = Math.min(1, power + dt * (phase === 'title' ? 1 : 2.2))
       let level = power
@@ -325,9 +325,7 @@ export async function createStage(
       const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * power)
       light.beam.value = live * (caught ? 0 : out ? 0.3 : beam)
 
-      const threat = world.visitors.some(
-        (v) => v.state === 'walking' && isMonster(v) && v.shown > 0 && v.tell !== 'mirror' && v.tell !== 'hollow',
-      )
+      const threat = world.visitors.some((v) => v.state === 'walking' && isMonster(v) && v.shown > 0)
       dread = approach(dread, caught ? 1 : threat ? 0.55 : 0, threat || caught ? 6 : 2, dt)
       rattle = rattle < 0.01 ? 0 : approach(rattle, 0, 2.2, dt)
       pressed = approach(pressed, 0, 8, dt)

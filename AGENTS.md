@@ -54,7 +54,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 
 - One button. The camera stays in the cabin and moves only slowly, apart from short shakes.
 - Each stop is exactly one floor below the last, and the ride ends on the ground floor.
-- The same seed and the same presses give the same run. Every route can be won with everyone aboard, and every mimic shows itself more than a second before the doors. `test/world.test.ts` checks it.
+- The same seed and the same presses give the same run. Every route can be won with everyone aboard, and every mimic shows its one small sign for more than 4 s and transforms less than 0.4 s before it gets in. Nothing else may give a mimic away early. `test/world.test.ts` checks the timing.
 - Water covers the walking lane of the corridor, because two tells live in the reflection. The lobby has no tells and needs no continuous water. `test/field.test.ts` checks it.
 - Characters move at the speed their clips were captured at, within about 25 percent. Playback follows distance travelled.
 - The light in `public/bake` and `public/lobby` matches `tools/bake`. After changing geometry or lights there, rebake.

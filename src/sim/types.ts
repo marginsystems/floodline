@@ -1,6 +1,6 @@
 export type Person = 'nurse' | 'clerk' | 'elder' | 'guard' | 'hoodie' | 'courier' | 'lady' | 'worker'
 export type Cast = Person | 'stalker'
-export type Tell = 'none' | 'twist' | 'neck' | 'stretch' | 'mirror' | 'hollow' | 'eyes' | 'stalker'
+export type Tell = 'none' | 'eyes' | 'hollow' | 'mirror' | 'neck' | 'stretch' | 'drift' | 'stalker'
 export type Phase =
   'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'exiting' | 'escaped'
 export type Mood = 'calm' | 'cold' | 'alarm' | 'dark' | 'blackout'

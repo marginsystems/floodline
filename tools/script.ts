@@ -31,8 +31,8 @@ export const SHOTS: readonly Shot[] = [
     name: 'hook',
     seconds: 3.4,
     hit: true,
-    setup: [stage({ tell: 'twist', cast: 'nurse', start: -7.4, z: -4.6, revealAt: -3.2, stop: 1 })],
-    cues: [press(2)],
+    setup: [stage({ tell: 'eyes', cast: 'nurse', start: -7.4, z: -4.6, stop: 1 })],
+    cues: [press(1.6)],
     caption: { text: 'Would you let her in?', at: [0, 1.4] },
   },
   {
@@ -57,8 +57,8 @@ export const SHOTS: readonly Shot[] = [
     name: 'neck',
     seconds: 2.2,
     hit: true,
-    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.5, revealAt: -3.1, stop: 8, mood: 'cold' })],
-    cues: [press(1.3)],
+    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.5, stop: 8, mood: 'cold' })],
+    cues: [press(1.2)],
   },
   {
     name: 'caught',

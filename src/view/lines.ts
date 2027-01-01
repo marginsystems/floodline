@@ -49,7 +49,3 @@ export function greeting(world: World, visitor: Visitor): Moment | null {
   if (visitor.pause > 0) return visitor.paused > 0 ? 'doubt' : null
   return visitor.age > 1.3 ? 'call' : null
 }
-
-export function speaksOnReveal(visitor: Visitor): boolean {
-  return visitor.tell === 'twist' || visitor.tell === 'neck' || visitor.tell === 'stretch' || visitor.tell === 'eyes'
-}

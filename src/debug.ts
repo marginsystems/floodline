@@ -1,4 +1,4 @@
-import { arrival, GROUND_FLOOR, isMonster, SILL_Z } from './sim/route.ts'
+import { arrival, GROUND_FLOOR, isMonster, LUNGE_AT, SILL_Z } from './sim/route.ts'
 import { streakBonus } from './sim/score.ts'
 import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
 import { step } from './sim/world.ts'
@@ -122,7 +122,7 @@ export function arrange(
       tell,
       speed: world.gaits[who][gait].speed * (running ? 1 : 1.1),
       start: from,
-      revealAt: tell === 'none' ? 0 : (revealAt ?? -4.6),
+      revealAt: tell === 'none' ? 0 : (revealAt ?? (alone ? -20 : LUNGE_AT)),
       delay: 0,
       lane: lane ?? 0.1,
       running: running ?? false,

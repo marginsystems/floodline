@@ -7,6 +7,8 @@ export const SILL_Z = -0.3
 const FARTHEST = -11
 const DEEPEST = -13.5
 export const EASE = 4
+export const LUNGE_AT = SILL_Z - 1.2
+export const LUNGE_TIME = 0.3
 
 type Kind = 'one' | 'pair' | 'late' | 'mimic' | 'chase' | 'empty' | 'decoy' | 'hesitant' | 'ambush'
 
@@ -18,9 +20,9 @@ interface Beat {
 
 const OPENING: readonly Beat[] = [
   { kind: 'one', hint: 'Let the living in. Do nothing.' },
-  { kind: 'mimic', tell: 'twist', hint: 'That is not a person. Close the doors.' },
+  { kind: 'mimic', tell: 'eyes', hint: 'Its eyes glow. Close the doors before it changes.' },
   { kind: 'hesitant' },
-  { kind: 'mimic', tell: 'neck', hint: 'Watch the shape before the light finds it.' },
+  { kind: 'mimic', tell: 'hollow', hint: 'Look at the water. It has no reflection.' },
 ]
 
 const MIDDLE: readonly Beat[] = [
@@ -28,12 +30,12 @@ const MIDDLE: readonly Beat[] = [
   { kind: 'mimic', tell: 'mirror' },
   { kind: 'hesitant' },
   { kind: 'chase' },
-  { kind: 'mimic', tell: 'eyes' },
+  { kind: 'mimic', tell: 'neck' },
   { kind: 'empty' },
-  { kind: 'mimic', tell: 'stretch' },
+  { kind: 'mimic', tell: 'drift' },
   { kind: 'late' },
-  { kind: 'mimic', tell: 'hollow' },
-  { kind: 'decoy', tell: 'twist' },
+  { kind: 'mimic', tell: 'stretch' },
+  { kind: 'decoy' },
   { kind: 'hesitant' },
   { kind: 'ambush' },
   { kind: 'pair' },
@@ -43,26 +45,32 @@ const FINALE: Beat = { kind: 'chase', hint: 'Last stop. Wait for them.' }
 
 export const FIRST_FLOOR = GROUND_FLOOR + OPENING.length + MIDDLE.length + 1
 
-const TELLS: readonly Tell[] = ['twist', 'neck', 'stretch', 'mirror', 'hollow', 'eyes']
+export const TELLS: readonly Tell[] = ['eyes', 'hollow', 'mirror', 'neck', 'stretch', 'drift']
 const MOODS: readonly Mood[] = ['calm', 'cold', 'calm', 'alarm', 'cold', 'dark']
-const STALLERS: readonly Tell[] = ['eyes', 'stretch', 'mirror']
+const PAUSERS: readonly Tell[] = ['neck', 'stretch', 'mirror']
+const RETURNS: readonly Tell[] = ['eyes', 'hollow', 'mirror', 'neck']
+const LOOSE_ARMS: readonly Person[] = ['clerk', 'guard', 'lady', 'worker', 'nurse']
+const UNHURRIED: readonly Person[] = ['clerk', 'guard', 'lady', 'worker', 'hoodie']
 
 export function isMonster(plan: Plan): boolean {
   return plan.tell !== 'none'
 }
 
-function creeps(tell: Tell): boolean {
-  return tell === 'twist' || tell === 'neck' || tell === 'stretch'
+export function isMimic(plan: Plan): boolean {
+  return isMonster(plan) && plan.tell !== 'stalker'
 }
 
-export function gaitOf(plan: Plan, shown: boolean): Gait {
-  if (plan.running) return 'run'
-  return shown && creeps(plan.tell) ? 'creep' : 'walk'
+export function gaitOf(plan: Plan): Gait {
+  return plan.running ? 'run' : 'walk'
+}
+
+export function exposure(plan: Plan): number {
+  const stop = plan.pause > 0 ? plan.pause + plan.speed / EASE : 0
+  return stop + ((isMimic(plan) ? plan.revealAt : SILL_Z) - plan.start) / plan.speed
 }
 
 export function arrival(plan: Plan): number {
-  const stop = plan.pause > 0 ? plan.pause + plan.speed / EASE : 0
-  return plan.delay + stop + (SILL_Z - plan.start) / plan.speed
+  return plan.delay + exposure(plan) + (isMimic(plan) ? LUNGE_TIME : 0)
 }
 
 function stride(speed: number, seconds: number): Stride {
@@ -102,36 +110,43 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
   }
   let bag: Person[] = []
   let previous: Person | null = null
-  const person = (): Person => {
+  const person = (among: readonly Person[] = PEOPLE): Person => {
     if (!bag.length) {
       bag = shuffle(PEOPLE)
       if (bag[bag.length - 1] === previous) bag.reverse()
     }
-    previous = bag.pop() ?? 'nurse'
+    const fits = bag.findLastIndex((who) => among.includes(who))
+    if (fits < 0) {
+      const spare = among.filter((who) => who !== previous)
+      previous = spare[Math.floor(chance() * spare.length)]
+    } else previous = bag.splice(fits, 1)[0]
     return previous
   }
 
   const early = shuffle(MIDDLE.slice(0, 7))
   const late = shuffle(MIDDLE.slice(7))
   const beats = [...OPENING, ...early, ...late, FINALE]
-  const staller = STALLERS[Math.floor(chance() * STALLERS.length)]
+  const pauser = PAUSERS[Math.floor(chance() * PAUSERS.length)]
   return beats.map((beat, i) => {
     const hard = i / (beats.length - 1)
-    const hurry = 1.05 + hard * 0.15
-    const window = 2.8 - hard * 1.3
-    const approach = 5.6 - hard * 1.2
+    const hurry = 1 + hard * 0.1
+    const approach = beat.hint && beat.kind === 'mimic' ? 7.5 : 6.6 - hard * 1
     const startFor = (speed: number, seconds: number): number => Math.max(FARTHEST, SILL_Z - speed * seconds)
-    const walker = (tell: Tell, delay: number, lane = between(-0.25, 0.25), cast: Cast = person()): Plan => {
+    const walker = (
+      tell: Tell,
+      delay: number,
+      lane = between(-0.25, 0.25),
+      cast: Cast = person(tell === 'stretch' ? LOOSE_ARMS : PEOPLE),
+    ): Plan => {
       const speed = gaits[cast].walk.speed * hurry * between(0.97, 1.03)
-      const reach = Math.min(5.5, Math.max(2, speed * window * between(0.95, 1.05)))
       return {
         cast,
         tell,
         delay,
         speed,
-        start: startFor(speed, Math.max(approach, window + 2)),
+        start: startFor(speed, approach),
         lane,
-        revealAt: tell === 'none' ? 0 : SILL_Z - reach,
+        revealAt: tell === 'none' ? 0 : LUNGE_AT,
         running: false,
         pauseAt: 0,
         pause: 0,
@@ -159,7 +174,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
       pauseAt: 0,
       pause: 0,
     })
-    const tell = beat.tell ?? TELLS[Math.floor(chance() * TELLS.length)]
+    const tell = beat.tell ?? RETURNS[Math.floor(chance() * RETURNS.length)]
     const side = chance() < 0.5 ? -1 : 1
     const wait = between(0.1, 0.5)
     let visitors: Plan[] = []
@@ -167,9 +182,8 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
     if (beat.kind === 'late') visitors = [walker('none', 2.4)]
     if (beat.kind === 'hesitant') visitors = [hesitate(walker('none', wait), 0.45)]
     if (beat.kind === 'mimic') {
-      const plan = walker(tell, wait)
-      const room = (plan.revealAt - 0.5 - plan.start) / (SILL_Z - plan.start)
-      visitors = [tell === staller ? hesitate(plan, Math.min(0.45, room)) : plan]
+      const plan = beat.hint ? walker(tell, wait, between(-0.25, 0.25), person(UNHURRIED)) : walker(tell, wait)
+      visitors = [tell === pauser ? hesitate(plan, 0.45) : plan]
     }
     if (beat.kind === 'ambush') {
       const speed = gaits.stalker.run.speed * 0.9
@@ -177,8 +191,8 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
     }
     if (beat.kind === 'pair' || beat.kind === 'decoy') {
       const lead = walker('none', wait, side * 0.38)
-      const follow = walker(beat.kind === 'pair' ? 'none' : tell, 0, -side * 0.38)
-      visitors = [lead, behind(lead, follow, beat.kind === 'pair' ? 1.1 : 2.6)]
+      const follow = walker(beat.kind === 'pair' ? 'none' : tell, 0, -side * (beat.kind === 'pair' ? 0.38 : 0.25))
+      visitors = [lead, behind(lead, follow, beat.kind === 'pair' ? 1.1 : 3.2)]
     }
     if (beat.kind === 'chase') {
       const cast = person()

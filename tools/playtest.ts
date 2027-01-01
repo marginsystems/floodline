@@ -132,7 +132,18 @@ try {
   await until(at(1))
   await until('body.ready')
   await until('#hint.bad.shown')
+  await page.keyboard.press('KeyP')
+  await until('body.paused')
+  const veil = (display: string): Promise<void> =>
+    frame.evaluate((value) => {
+      const menu = document.getElementById('paused')
+      if (menu) menu.style.display = value
+    }, display)
+  await veil('none')
   await shot('4-monster')
+  await veil('')
+  await page.keyboard.press('KeyP')
+  await until('body:not(.paused)')
   await page.keyboard.press('Space')
   await until('body:not(.ready)')
   await until(at(2))

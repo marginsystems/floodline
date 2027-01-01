@@ -1,17 +1,17 @@
-import { FIRST_FLOOR, GROUND_FLOOR, isMonster } from '../sim/route.ts'
+import { FIRST_FLOOR, GROUND_FLOOR, isMimic, isMonster } from '../sim/route.ts'
 import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score.ts'
 import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
 import { STEP } from '../sim/world.ts'
-import { greeting, lineFor, speaksOnReveal, type Moment } from './lines.ts'
+import { greeting, lineFor, type Moment } from './lines.ts'
 
 const LESSONS: Readonly<Record<Tell, string>> = {
   none: '',
-  twist: 'It changed its shape on the way to you.',
-  neck: 'Its head hung at an angle no neck allows.',
-  stretch: 'It grew too tall and too thin as it came.',
-  mirror: 'The water at its feet showed what it really was.',
+  eyes: 'Its eyes were glowing the whole way.',
   hollow: 'The water at its feet held no reflection.',
-  eyes: 'Its eyes burned in the dark.',
+  mirror: 'The water at its feet showed what it really was.',
+  neck: 'It held its head tilted to one side.',
+  stretch: 'Its arms hung too long.',
+  drift: 'It glided toward you without taking a step.',
   stalker: 'Something was chasing that resident. Shut the doors behind them.',
 }
 
@@ -159,7 +159,8 @@ function lesson(world: World): string {
   if (!world.killer) return ''
   if (world.killer.tell === 'stalker' && world.visitors.length === 1)
     return 'It came alone out of the dark. Shut the doors as soon as you see it.'
-  return LESSONS[world.killer.tell]
+  const sign = LESSONS[world.killer.tell]
+  return isMimic(world.killer) ? `${sign} Shut them out before they change.` : sign
 }
 
 export function createHud(): Hud {
@@ -320,27 +321,27 @@ export function createHud(): Hud {
           break
         case 'arrive':
           pending = event.stop.hint
-          if (pending && (world.index === 0 || world.index === world.stops.length - 1)) {
+          if (pending && !event.stop.visitors.some(isMimic)) {
             say(pending, world.index === 0 ? 4 : 2.6)
             pending = ''
           }
-          if (world.index === 4) say('Some of them only show the truth in the water.', 4)
+          if (world.index === 4) say('Watch heads, arms and feet too. Never wait for them to change.', 4.5)
           break
         case 'reveal':
-          if (pending) say(pending, 2.5, true)
           pending = ''
-          if (speaksOnReveal(event.visitor)) {
-            greeted.add(event.visitor.id)
-            speak(world, event.visitor, 'unmasked')
-          }
+          greeted.add(event.visitor.id)
           break
         case 'board':
           awards.add(award(RESCUE_POINTS, 'Saved'), clock(world), AWARD_TIME)
           speak(world, event.visitor, 'thanks')
           break
         case 'close': {
+          if (hint.classList.contains('bad')) hush()
+          pending = ''
           const left = world.visitors.find((v) => v.state === 'barred' && !isMonster(v))
+          const caughtOut = world.visitors.find((v) => v.state === 'barred' && isMimic(v))
           if (left) speak(world, left, 'plea')
+          else if (caughtOut) speak(world, caughtOut, 'unmasked')
           break
         }
         case 'shut':
@@ -375,6 +376,10 @@ export function createHud(): Hud {
       document.body.classList.toggle('playing', playing)
       document.body.classList.toggle('ready', world.phase === 'open')
       document.body.classList.toggle('opening', world.phase === 'opening')
+      if (pending && world.visitors.some((v) => isMimic(v) && v.state === 'walking' && v.age > 1 && v.z > -6.5)) {
+        say(pending, 4.5, true)
+        pending = ''
+      }
       for (const visitor of world.visitors) {
         if (greeted.has(visitor.id)) continue
         const moment = greeting(world, visitor)

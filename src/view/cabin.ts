@@ -79,13 +79,14 @@ function notice(): CanvasTexture {
     'Let the residents in.',
     'Shut the doors on',
     'anything that:',
-    '- changes its shape',
-    '- bends or stretches',
-    '- has burning eyes',
-    '- lies in the water',
+    '- has glowing eyes',
     '- has no reflection',
+    '- lies in the water',
+    '- tilts its head',
+    '- has long arms',
+    '- glides, not walks',
   ]
-  lines.forEach((line, i) => ctx.fillText(line, 36, 180 + i * 58))
+  lines.forEach((line, i) => ctx.fillText(line, 36, 172 + i * 56))
   map.needsUpdate = true
   return map
 }

@@ -38,6 +38,7 @@ interface Warp {
   scream: number
   blink: number
   eyes: number
+  ember: number
 }
 
 export interface Rig {
@@ -81,24 +82,43 @@ interface Joint {
 }
 
 const MOVING: ReadonlySet<ClipName> = new Set(['walk', 'run', 'creep'])
-let spark: CanvasTexture | null = null
+type Shade = [at: number, color: string]
 
-function sparkMap(): CanvasTexture {
-  if (spark) return spark
+function radial(stops: readonly Shade[]): CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 64
   const ctx = canvas.getContext('2d')
   if (ctx) {
     const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-    g.addColorStop(0, 'rgba(255,255,255,1)')
-    g.addColorStop(0.14, 'rgba(255,255,255,.9)')
-    g.addColorStop(0.32, 'rgba(255,255,255,.22)')
-    g.addColorStop(1, 'rgba(255,255,255,0)')
+    for (const [at, color] of stops) g.addColorStop(at, color)
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 64, 64)
   }
-  spark = new CanvasTexture(canvas)
+  return new CanvasTexture(canvas)
+}
+
+let spark: CanvasTexture | null = null
+let ember: CanvasTexture | null = null
+
+function sparkMap(): CanvasTexture {
+  spark ??= radial([
+    [0, 'rgba(255,255,255,1)'],
+    [0.14, 'rgba(255,255,255,.9)'],
+    [0.32, 'rgba(255,255,255,.22)'],
+    [1, 'rgba(255,255,255,0)'],
+  ])
   return spark
+}
+
+function emberMap(): CanvasTexture {
+  ember ??= radial([
+    [0, 'rgba(255,255,255,1)'],
+    [0.16, 'rgba(255,255,255,1)'],
+    [0.3, 'rgba(150,150,150,.95)'],
+    [0.5, 'rgba(15,15,15,.6)'],
+    [1, 'rgba(0,0,0,0)'],
+  ])
+  return ember
 }
 
 const qa = new Quaternion()
@@ -125,6 +145,7 @@ export function stillWarp(): Warp {
     scream: 0,
     blink: 0,
     eyes: 0,
+    ember: 0,
   }
 }
 
@@ -183,15 +204,19 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
   scene.updateMatrixWorld(true)
   const headScale = head.getWorldScale(new Vector3()).x || 1
   const ahead = new Vector3(0, 0, 0.035 / headScale).applyQuaternion(head.getWorldQuaternion(new Quaternion()).invert())
-  const eyes = body.eyes.map((at) => {
-    const s = new Sprite(glowMat)
-    s.position.set(...at).add(ahead)
-    s.scale.setScalar(0.075 / headScale)
-    s.layers.set(layer)
-    s.renderOrder = 6
-    head.add(s)
-    return s
-  })
+  const emberMat = new SpriteMaterial({ map: emberMap(), depthWrite: false, transparent: true })
+  const dots = (material: SpriteMaterial, size: number, forward: number): Sprite[] =>
+    body.eyes.map((at) => {
+      const s = new Sprite(material)
+      s.position.set(...at).addScaledVector(ahead, forward)
+      s.scale.setScalar(size / headScale)
+      s.layers.set(layer)
+      s.renderOrder = 6
+      head.add(s)
+      return s
+    })
+  const eyes = dots(glowMat, 0.075, 1)
+  const embers = dots(emberMat, 0.08, 1.5)
 
   const warp = stillWarp()
 
@@ -292,6 +317,13 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       face('blink', warp.blink)
       glowMat.color.copy(skin.glow).multiplyScalar(warp.eyes * 3.5)
       for (const eye of eyes) eye.visible = warp.eyes > 0.01
+      emberMat.color.setRGB(1.6 * warp.ember, 0.01 * warp.ember, 0)
+      emberMat.opacity = Math.min(1, warp.ember * 2) * skin.extra.w
+      const far = Math.min(1.25, Math.max(0.7, 0.55 - root.position.z * 0.12))
+      for (const dot of embers) {
+        dot.visible = warp.ember > 0.01
+        dot.scale.set((0.085 * far) / headScale, (0.065 * far) / headScale, 1)
+      }
     },
   }
 }

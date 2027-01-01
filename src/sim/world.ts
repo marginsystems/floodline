@@ -1,4 +1,15 @@
-import { createRoute, EASE, evenGaits, FIRST_FLOOR, gaitOf, GROUND_FLOOR, isMonster, SILL_Z } from './route.ts'
+import {
+  createRoute,
+  EASE,
+  evenGaits,
+  FIRST_FLOOR,
+  gaitOf,
+  GROUND_FLOOR,
+  isMimic,
+  isMonster,
+  LUNGE_TIME,
+  SILL_Z,
+} from './route.ts'
 import { boarded, streakBonus } from './score.ts'
 import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
 
@@ -78,7 +89,7 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number): Vis
     yaw,
     lastYaw: yaw,
     velocity: plan.speed,
-    gait: gaitOf(plan, false),
+    gait: gaitOf(plan),
     age: -plan.delay,
     stride: (world.nextId * 0.37) % 1,
     lastStride: (world.nextId * 0.37) % 1,
@@ -120,6 +131,7 @@ function moveTo(world: World, visitor: Visitor, x: number, z: number, events: Si
   const { cycle, steps = EVEN_STEPS } = world.gaits[visitor.cast][visitor.gait]
   const before = visitor.stride
   visitor.stride += moved / cycle
+  if (visitor.tell === 'drift' && visitor.shown === 0) return
   if (steps.some((at) => Math.floor(visitor.stride - at) !== Math.floor(before - at)))
     events.push({ type: 'step', visitor })
 }
@@ -134,7 +146,7 @@ export function hesitating(visitor: Visitor): boolean {
 }
 
 function hesitate(visitor: Visitor): void {
-  if (visitor.pause <= 0 || visitor.gait === 'creep') return
+  if (visitor.pause <= 0 || visitor.shown > 0) return
   if (visitor.paused >= visitor.pause) {
     visitor.velocity = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
     return
@@ -189,17 +201,17 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   switch (visitor.state) {
     case 'walking': {
       hesitate(visitor)
-      forward(world, visitor, events)
       if (isMonster(visitor) && visitor.z >= visitor.revealAt) {
-        if (visitor.shown === 0) events.push({ type: 'reveal', visitor })
-        visitor.shown = Math.min(1, visitor.shown + STEP * 3)
-        visitor.gait = gaitOf(visitor, true)
-        if (visitor.gait === 'creep') {
-          const natural = world.gaits[visitor.cast].creep.speed
-          const want = Math.min(visitor.speed, natural * 1.35)
-          visitor.velocity += clamp(want - visitor.velocity, -3 * STEP, 3 * STEP)
+        if (visitor.shown === 0) {
+          events.push({ type: 'reveal', visitor })
+          if (isMimic(visitor)) {
+            visitor.gait = 'run'
+            visitor.velocity = Math.max(visitor.velocity, (SILL_Z - visitor.z) / LUNGE_TIME)
+          }
         }
+        visitor.shown = Math.min(1, visitor.shown + STEP * (isMimic(visitor) ? 10 : 3))
       }
+      forward(world, visitor, events)
       if (visitor.z < SILL_Z) return
       if (isMonster(visitor)) {
         world.killer = visitor

@@ -232,7 +232,7 @@ export async function loadSprites(light: Light): Promise<Maker> {
         body.set(frame, phase * Math.PI * 2, moving, aspect)
         bend.set(warp.tilt, Math.min(1.3, warp.stretch * 3.4), Math.min(1, Math.abs(warp.twitch) * 2), 0)
         look.set(skin.look.x, skin.look.y * 0.5, turn, skin.extra.w)
-        extra.set(skin.extra.x, 0, skin.extra.z * 0.5, warp.eyes)
+        extra.set(skin.extra.x, 0, skin.extra.z * 0.5, Math.max(warp.eyes, warp.ember))
       },
     }
   }

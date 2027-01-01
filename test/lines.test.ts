@@ -4,7 +4,7 @@ import { pilot } from '../src/sim/pilot.ts'
 import { PEOPLE } from '../src/sim/route.ts'
 import type { Visitor, World } from '../src/sim/types.ts'
 import { createWorld, step } from '../src/sim/world.ts'
-import { greeting, lineFor, speaksOnReveal, type Moment } from '../src/view/lines.ts'
+import { greeting, lineFor, type Moment } from '../src/view/lines.ts'
 
 function first(world: World): Visitor {
   while (!world.visitors.some((v) => v.state === 'walking')) step(world, pilot(world, 1))
@@ -27,8 +27,6 @@ test('a mimic greets exactly like the resident it copies', () => {
   world.visitors = [copy]
   assert.equal(greeting(world, copy), 'call')
   assert.deepEqual(lineFor(world, copy, 'call'), lineFor(world, visitor, 'call'))
-  assert.equal(speaksOnReveal(copy), false)
-  assert.equal(speaksOnReveal({ ...visitor, tell: 'hollow' }), false)
 })
 
 test('a hesitating resident speaks when stopping', () => {
