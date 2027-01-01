@@ -1,3 +1,4 @@
+import { EXIT_OPEN, glide, targetFloor, travelLength, travelShare } from './descent.ts'
 import {
   createRoute,
   EASE,
@@ -14,7 +15,6 @@ import { boarded, streakBonus } from './score.ts'
 import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
 
 export const STEP = 1 / 60
-export const TRAVEL_TIME = 1.6
 const OPEN_TIME = 0.9
 const CLOSE_TIME = 0.32
 const LINGER = 1.1
@@ -180,7 +180,7 @@ function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void 
     visitor.velocity = 0
     visitor.halted = true
     visitor.since = 0
-    events.push({ type: monster ? 'pound' : 'knock', visitor })
+    if (world.phase !== 'travel') events.push({ type: monster ? 'pound' : 'knock', visitor })
     return
   }
   const z = visitor.z + visitor.velocity * STEP
@@ -270,7 +270,7 @@ function shutOut(world: World, events: SimEvent[]): void {
 
 function depart(world: World, events: SimEvent[]): void {
   world.index++
-  world.visitors = []
+  world.visitors = world.visitors.filter((visitor) => visitor.state === 'barred')
   enter(world, 'travel')
   events.push({ type: 'leave' })
 }
@@ -326,9 +326,9 @@ export function step(world: World, press: boolean): SimEvent[] {
       }
       break
     case 'travel': {
-      const target = world.stops[world.index]?.floor ?? GROUND_FLOOR
-      world.floor = target + 1 - ease(world.clock / TRAVEL_TIME)
-      if (world.clock < TRAVEL_TIME) break
+      world.floor = targetFloor(world) + 1 - glide(travelShare(world))
+      for (const visitor of world.visitors) if (visitor.state === 'barred') moveVisitor(world, visitor, events)
+      if (world.clock < travelLength(world)) break
       if (world.index < world.stops.length) arrive(world, events)
       else reachGround(world, events)
       break
@@ -389,7 +389,7 @@ export function step(world: World, press: boolean): SimEvent[] {
       }
       break
     case 'exiting': {
-      world.door = Math.min(1, world.clock / 1.6)
+      world.door = Math.min(1, world.clock / EXIT_OPEN)
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
       const last = world.visitors[world.visitors.length - 1]
       const over = last ? last.z < -4 || world.clock > EXIT_LIMIT : world.clock > 2.5

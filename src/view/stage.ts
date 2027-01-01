@@ -1,23 +1,24 @@
 import { Color, Group, Scene, Vector3 } from 'three'
 import type { Angle } from '../debug.ts'
 import { approach, hash, mix, smooth } from '../math.ts'
-import { GROUND_FLOOR, isMonster } from '../sim/route.ts'
-import type { Mood, SimEvent, World } from '../sim/types.ts'
-import { currentStop, TRAVEL_TIME } from '../sim/world.ts'
+import { glide, pace, targetFloor, travelShare } from '../sim/descent.ts'
+import { isMonster } from '../sim/route.ts'
+import type { SimEvent, World } from '../sim/types.ts'
+import { currentStop, STEP } from '../sim/world.ts'
 import { createActors } from './actors.ts'
-import { createAir, FALL_TIME } from './air.ts'
 import { loadAssets, type Place } from './assets.ts'
 import { createCabin } from './cabin.ts'
 import { createDirector } from './camera.ts'
 import { createFloor } from './floor.ts'
-import { createLight } from './light.ts'
-import { LOOKS } from './moods.ts'
+import { floorName, levelsAt, mirrorsAbove, STEP_OUT } from './levels.ts'
+import { createLight, lift } from './light.ts'
 import { createOptics, FLOOR_ONLY, MAIN_ONLY, type Report } from './optics.ts'
 import { CAST } from './people.ts'
-import { isWet, LOBBY_POOLS, MOST_POOLS, puddleFor, TITLE_POOLS, type Pool } from './puddles.ts'
+import { LOBBY_POOLS, MOST_POOLS, TITLE_POOLS } from './puddles.ts'
 import { createRig, type Maker } from './rig.ts'
 import { createShadows } from './shadows.ts'
 import { loadSprites } from './sprite.ts'
+import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
 
 export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain'
@@ -36,16 +37,12 @@ interface Stage {
   feet(): number[]
 }
 
-interface Scenery {
-  place: Place
+interface Shell {
   group: Group
   floor: ReturnType<typeof createFloor>
-  air: ReturnType<typeof createAir>
 }
 
 const GRAIN = 0.018
-
-const flicker = (t: number, rate: number): number => (hash(t * rate) > 0.45 ? 1 : 0.1)
 
 function lightning(s: number): number {
   if (s < 0 || s > 1) return 0
@@ -71,9 +68,18 @@ export async function createStage(
   camera.layers.enable(FLOOR_ONLY)
   const surfaces = createSurfaces(assets.hall, light, optics.anisotropy)
   const shadows = createShadows(light)
+  const stock = { concrete: surfaces.surface(assets.hall, 'pilaster'), steel: assets.hall.metal }
   let mirrorOn = 1
 
-  const build = (place: Place): Scenery => {
+  const storeys: Storey[] = []
+  const build = (place: Place): Storey => {
+    const storey = createStorey(place, surfaces, optics.mirrors, stock)
+    storey.group.visible = false
+    scene.add(storey.group)
+    storeys.push(storey)
+    return storey
+  }
+  const enclose = (place: Place): Shell => {
     const below = place !== assets.hall
     const floor = createFloor(
       place,
@@ -83,38 +89,33 @@ export async function createStage(
       below ? LOBBY_POOLS : TITLE_POOLS,
       below ? 0.9 : 0,
       below ? LOBBY_POOLS.length : MOST_POOLS,
+      true,
     )
-    floor.mirrorOn.value = mirrorOn
-    const air = createAir(light, place.info)
     const group = new Group()
-    group.add(surfaces.dress(place), floor.mesh, air.group)
+    group.add(surfaces.dress(place, surfaces.home, ['cabin']).cabin, floor.mesh)
     scene.add(group)
-    return { place, group, floor, air }
+    return { group, floor }
   }
-  const hall = build(assets.hall)
-  const pour = (pools: readonly Pool[]): void => {
-    hall.floor.fill(pools)
-    hall.air.dripOver((x, z) => isWet(x, z, pools))
-  }
-  pour(TITLE_POOLS)
-  let lobby: Scenery | null = null
-  let here = hall
+  const halls = [build(assets.hall), build(assets.hall)]
+  const shells = [enclose(assets.hall)]
+  let shell = shells[0]
+  let lobby: Storey | null = null
+  let here = halls[0]
+  let below: Storey | null = null
+  here.group.visible = true
 
+  const cast = surfaces.finish(assets.hall)
   const make: Maker = flat
-    ? await loadSprites(light)
-    : (cast, layer, casts) => {
-        const model = assets.models.get(cast)
-        if (!model) throw Error(`No model for ${cast}`)
-        return createRig(cast, model, light, layer, casts)
+    ? await loadSprites(cast.light)
+    : (who, layer, casts) => {
+        const model = assets.models.get(who)
+        if (!model) throw Error(`No model for ${who}`)
+        return createRig(who, model, cast.light, layer, casts)
       }
   const cabin = createCabin(assets.hall, surfaces)
-  const actors = createActors(make, light, surfaces.probe)
+  const actors = createActors(make, cast.light, (at, out, gain) => here.finish.probe(at, out, gain))
   scene.add(cabin.group, actors.group)
 
-  let look = LOOKS.calm
-  let mood: Mood = 'calm'
-  let power = 0
-  let since = 0
   let rattle = 0
   let pressed = 0
   let ready = 0
@@ -126,6 +127,7 @@ export async function createStage(
   let live = 1
   let curtain = 1.6
   let dawn = 0
+  let outside = false
   let dripListener: (x: number, z: number) => void = () => undefined
   let stormListener: (near: number) => void = () => undefined
   let stormNear = 0.5
@@ -136,44 +138,67 @@ export async function createStage(
     nextStorm = storm + wait
     stormListener(near)
   }
-  const landed = hall.air.drips.map(() => 0)
   const spot = new Vector3()
   const keyGoal = new Vector3(0, 2.6, -4)
   const lens = optics.lens
   lens.grain = GRAIN
 
-  const dress = (next: Mood | 'dawn'): void => {
-    look = LOOKS[next]
-    surfaces.wallTint.setRGB(...look.wall)
-    light.hallTint.value.setRGB(...look.tint)
-    light.baseTint.value.setRGB(...look.back)
-    light.fogColor.value.setRGB(...look.fogColor)
-    light.fog.value = look.fog
-  }
-  dress('calm')
-
-  const enter = (next: Scenery): void => {
-    if (here === next) return
-    here.group.visible = false
-    here = next
-    here.group.visible = true
-    surfaces.use(here.place)
-    const { sky, info } = here.place
-    scene.background = sky ?? black
+  const sky = (storey: Storey): void => {
+    const { sky: map, info } = storey.place
+    scene.background = map ?? black
     scene.backgroundRotation.y = info.sky?.yaw ?? 0
     scene.backgroundIntensity = info.sky?.intensity ?? 1
-    actors.exit = info.exit
-    director.snap()
-    if (next === lobby) {
-      dress('dawn')
-      surfaces.damp.value = 0.15
-      power = 1
-    } else dress(mood)
-    light.baseGain.value = look.base
+  }
+  const occupy = (next: Storey): void => {
+    here = next
+    here.group.visible = true
+    here.raise(0, false)
+    actors.exit = here.place.info.exit
+    surfaces.home.use(here.place)
+    shell.group.visible = false
+    shell = shells[here.dawn ? 1 : 0]
+    shell.group.visible = true
+    sky(here)
+  }
+  const spare = (): Storey => (here === halls[0] ? halls[1] : halls[0])
+
+  const depart = (world: World): void => {
+    const count = world.stops.length
+    if (below) {
+      below.group.visible = false
+      below = null
+    }
+    if (outside) director.snap()
+    outside = false
+    const from = world.index - 1
+    if (here.dawn || here.index !== from) {
+      here.group.visible = false
+      const start = halls.includes(here) ? here : halls[0]
+      start.settle(from, world.stops[from] ?? null, count)
+      start.power = 1
+      occupy(start)
+    }
+    const next = world.index >= count && lobby ? lobby : spare()
+    next.settle(world.index, world.stops[world.index] ?? null, count)
+    next.shaft.mark(floorName(targetFloor(world)))
+    next.group.visible = true
+    next.raise(-next.build.pitch, true)
+    here.raise(0, true)
+    below = next
+    if (next.dawn) sky(next)
+  }
+  const land = (): void => {
+    if (!below) return
+    here.group.visible = false
+    here.raise(0, false)
+    const next = below
+    below = null
+    occupy(next)
   }
 
   const fit = (): void => {
-    here.air.scale.value = optics.mirrors.size.y / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    const scale = optics.mirrors.size.y / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    for (const storey of storeys) storey.air.scale.value = scale
   }
   const resize = (): void => {
     optics.resize(camera)
@@ -181,10 +206,33 @@ export async function createStage(
     fit()
   }
   resize()
-  actors.warm(CAST, () => optics.draw(scene, camera, (renderer) => shadows.draw(renderer, scene)))
+  const paint = (holder: Storey): void => {
+    const other = below ? (holder === here ? below : here) : null
+    optics.plane = holder.finish.light.rise.value
+    optics.draw(
+      scene,
+      camera,
+      (renderer) =>
+        shadows.draw(renderer, scene, cast.light, [light, cast.light, ...storeys.map((s) => s.finish.light)]),
+      (on) => {
+        if (other) other.group.visible = !on
+        if (holder !== here) actors.group.visible = !on
+      },
+    )
+  }
+  light.copy(here.finish.light)
+  cast.light.copy(here.finish.light)
+  halls[1].group.visible = true
+  halls[1].raise(0, true)
+  actors.warm(CAST, () => paint(here))
+  halls[1].raise(0, false)
+  halls[1].group.visible = false
   const arrived = assets.lobby.then((place) => {
     lobby = build(place)
-    lobby.group.visible = false
+    const extra = enclose(place)
+    extra.group.visible = false
+    shells.push(extra)
+    fit()
   })
   arrived.catch(() => undefined)
 
@@ -207,10 +255,7 @@ export async function createStage(
       const v = on ? 1 : 0
       if (layer === 'baked') surfaces.bakedOn.value = v
       if (layer === 'probes') surfaces.probesOn.value = v
-      if (layer === 'mirror') {
-        mirrorOn = v
-        for (const set of [hall, lobby]) if (set) set.floor.mirrorOn.value = v
-      }
+      if (layer === 'mirror') mirrorOn = v
       if (layer === 'live') live = v
       if (layer === 'smooth') lens.smooth = on
       if (layer === 'grain') lens.grain = GRAIN * v
@@ -221,16 +266,16 @@ export async function createStage(
           pressed = 1
           break
         case 'arrive': {
-          enter(hall)
-          mood = event.stop.mood
-          dress(mood)
-          power = 0
-          since = 0
-          const depth = world.index / world.stops.length
-          hall.floor.shift.value = world.index * 3.7
-          pour(event.stop.puddle ? puddleFor(world.index) : [])
-          surfaces.damp.value = (event.stop.puddle ? 0.5 : 0.2) + depth * 0.3
+          land()
+          if (here.index !== world.index || here.dawn) {
+            here.group.visible = false
+            const next = halls.includes(here) ? here : halls[0]
+            next.settle(world.index, event.stop, world.stops.length)
+            occupy(next)
+          }
+          here.since = 0
           director.jolt(0.2)
+          const { mood } = event.stop
           if (mood === 'blackout' || mood === 'dark' || world.index === world.stops.length - 1)
             nextStorm = Math.min(nextStorm, light.time.value + 1.1)
           break
@@ -245,7 +290,7 @@ export async function createStage(
         }
         case 'reveal':
           stutter = 0.45
-          if (mood === 'blackout' && light.time.value - storm > 0.5) strike(1, 3)
+          if (here.mood === 'blackout' && light.time.value - storm > 0.5) strike(1, 3)
           break
         case 'close':
           pressed = 1
@@ -264,72 +309,70 @@ export async function createStage(
         case 'leave':
           director.jolt(0.25)
           director.cut(world.index)
-          if (world.index < world.stops.length) enter(hall)
+          depart(world)
           break
         case 'caught':
           director.jolt(1.5)
           break
         case 'ground':
-          if (lobby) enter(lobby)
-          else {
-            dress('calm')
-            light.hallTint.value.setRGB(1.4, 1.1, 0.8)
-            power = 1
-          }
+          land()
           director.jolt(0.2)
           break
         default:
           break
       }
     },
-    draw(world, blend, dt, paint = true) {
+    draw(world, blend, dt, draw = true) {
       light.time.value += dt
       const t = light.time.value
-      since += dt
       const phase = world.phase
       const out = phase === 'exiting' || phase === 'escaped'
-      const last = phase === 'travel' && world.index >= world.stops.length
-      const dip = last && lobby ? 1 - Math.sin(Math.PI * Math.min(1, world.clock / TRAVEL_TIME)) * 0.85 : 1
-      if ((out || (last && world.clock > TRAVEL_TIME / 2)) && lobby) enter(lobby)
-      if (!out && !last) enter(hall)
+      const moving = phase === 'travel'
+      if (moving && (!below || below.index !== world.index)) depart(world)
+      if (!moving && below) land()
 
-      curtain = phase === 'title' ? 1.6 : Math.max(0, curtain - dt * 1.4)
+      const share = travelShare(world, world.clock - (1 - blend) * STEP)
+      const fallen = glide(share)
+      if (below) {
+        const at = levelsAt(share, below.build.pitch)
+        here.raise(at.above, true)
+        below.raise(at.below, true)
+      }
+
+      curtain = phase === 'title' ? 1.6 : Math.max(0, curtain - dt * 2.4)
       const door = Math.max(Math.min(1, curtain), mix(world.lastDoor, world.door, blend))
       light.door.value = door * door * (3 - 2 * door)
 
       const lead = world.visitors.find((v) => v.state === 'walking')
-      const wake = phase === 'title' || out || (lead ? lead.age > 0.6 || lead.z > -6.5 : since > 1.6)
+      const wake = phase === 'title' || out || (lead ? lead.age > 0.6 || lead.z > -6.5 : here.since > 1.6)
       if ((phase === 'open' || phase === 'opening' || phase === 'title' || out) && wake)
-        power = Math.min(1, power + dt * (phase === 'title' ? 1 : 2.2))
-      let level = power
-      if (phase === 'title') level = smooth(0, 1, power)
-      else if (power > 0 && power < 1) level = power * flicker(t, 22)
+        here.power = Math.min(1, here.power + dt * (phase === 'title' ? 1 : 2.2))
       stutter = Math.max(0, stutter - dt)
-      if (stutter > 0) level *= flicker(t, 30)
-      const sputter = !out && phase !== 'title' && hash(t * 0.5, 4) > 0.85 ? flicker(t, 14) * 0.6 + 0.4 : 1
-      const pulse = mood === 'alarm' && here === hall ? 0.7 + 0.3 * Math.sin(t * 6) : 1
-      const [a, b, c, d] = look.lamps
       hush = approach(hush, phase === 'title' ? 0.35 : 1, 2, dt)
-      light.lamps.value.set(a * level * pulse, b * level * pulse, c * level * pulse * sputter * hush, d * level * hush)
+      const glow = { t, dt, title: phase === 'title', stutter, hush, base: out && !here.dawn ? 3 : 1 }
+      here.glow(glow)
+      below?.glow({ ...glow, stutter: 0 })
 
-      const blackout = mood === 'blackout' && here === hall && !out
+      const blackout = here.mood === 'blackout' && !out
       if (t > nextStorm) {
-        if (out || here === lobby) nextStorm = t + 8
+        if (out || here.dawn || below?.dawn) nextStorm = t + 8
         else if (blackout) strike(0.8 + Math.random() * 0.2, 2.2 + Math.random() * 1.5)
         else strike(0.3 + Math.random() * 0.7, 8 + Math.random() * 10)
       }
       const bolt = lightning(t - storm) * (blackout ? 1.8 : 0.9 + stormNear * 0.5)
-      light.flash.value = out || here === lobby ? 0 : bolt
+      const own = here.finish.light
+      own.flash.value = out || here.dawn ? 0 : bolt
+      if (below) below.finish.light.flash.value = below.dawn ? 0 : bolt
 
       const caught = phase === 'caught' || phase === 'dead'
-      light.baseGain.value = approach(light.baseGain.value, out && here === hall ? 3 : look.base, 3, dt)
-      let cabinLevel = look.cabin
-      if (phase === 'travel') cabinLevel *= 0.92 + 0.06 * Math.sin(t * 9)
+      let cabinLevel = below ? mix(here.look.cabin, below.look.cabin, fallen) : here.look.cabin
+      if (moving) cabinLevel *= 1 - pace(share) * (0.08 + 0.05 * Math.sin(t * 9))
       if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
       if (caught) cabinLevel = hash(t * 20) > 0.5 ? 1.2 : 0.25
       light.cabinGain.value = cabinLevel
-      const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * power)
-      light.beam.value = live * (caught ? 0 : out ? 0.3 : beam)
+      const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * here.power)
+      own.beam.value = live * (caught ? 0 : out ? 0.3 : beam)
+      if (below) below.finish.light.beam.value = 0
 
       const threat = world.visitors.some((v) => v.state === 'walking' && isMonster(v) && v.shown > 0)
       dread = approach(dread, caught ? 1 : threat ? 0.55 : 0, threat || caught ? 6 : 2, dt)
@@ -337,17 +380,24 @@ export async function createStage(
       pressed = approach(pressed, 0, 8, dt)
       ready = approach(ready, phase === 'open' || phase === 'opening' ? 1 : 0, 8, dt)
 
-      if (here === hall)
-        hall.air.drips.forEach((drip, i) => {
-          const cycle = Math.floor(t * drip.rate + drip.phase - FALL_TIME * drip.rate)
-          if (cycle !== landed[i]) {
-            landed[i] = cycle
-            if (hall.floor.splash(drip.x, drip.z, 0.6) && door > 0.5) dripListener(drip.x, drip.z)
-          }
-        })
+      here.drips(t, (x, z) => {
+        if (door > 0.5) dripListener(x, z)
+      })
 
-      const seen = blackout ? Math.min(1, 0.55 + light.flash.value) : 1
-      actors.place(world, blend, dt, camera, Math.min(1, power * 1.5) * seen)
+      cast.light.copy(own)
+      lift(cast.light, own.rise.value)
+      actors.group.position.y = own.rise.value
+      actors.group.updateMatrixWorld()
+      const seen = blackout ? Math.min(1, 0.55 + own.flash.value) : 1
+      actors.place(world, blend, dt, camera, Math.min(1, here.power * 1.5) * seen)
+      here.finish.light.casters.value.forEach((c, i) => c.copy(cast.light.casters.value[i]))
+      if (below) for (const c of below.finish.light.casters.value) c.w = 0
+
+      const leaving = phase === 'escaped' || (phase === 'exiting' && world.clock > STEP_OUT)
+      if (leaving !== outside) {
+        outside = leaving
+        director.snap()
+      }
       director.update(world, actors.lead, dread, t, dt)
       fit()
 
@@ -359,19 +409,30 @@ export async function createStage(
         keyGoal.set(subject.x * 0.5 + 0.75, 2.55, Math.min(-0.3, subject.z + 1.3))
         shadows.aim.set(subject.x, 0, subject.z - 0.3)
       }
-      if (light.key.value < 0.02) light.keyAt.value.copy(keyGoal)
-      else light.keyAt.value.lerp(keyGoal, 1 - Math.exp(-8 * dt))
-      const keyWanted = caught ? 0 : out ? live * 0.8 : subject ? live * power * (blackout ? 0.35 : 1) : 0
-      light.key.value = approach(light.key.value, keyWanted, 6, dt)
-      if (light.key.value < 0.005) light.key.value = 0
+      if (own.key.value < 0.02) own.keyAt.value.copy(keyGoal)
+      else own.keyAt.value.lerp(keyGoal, 1 - Math.exp(-8 * dt))
+      const keyWanted = caught ? 0 : out ? live * 0.8 : subject ? live * here.power * (blackout ? 0.35 : 1) : 0
+      own.key.value = approach(own.key.value, keyWanted, 6, dt)
+      if (own.key.value < 0.005) own.key.value = 0
+      cast.light.copy(own)
       shadows.active = live > 0 && actors.count > 0
+
+      if (below) {
+        below.shaft.shine(below.finish.probe, here.finish.probe, live, true)
+        here.shaft.shine(here.finish.probe, here.finish.probe, live, false)
+      }
+
+      const holder = below && !mirrorsAbove(own.rise.value, camera.position.y) ? below : here
+      for (const storey of storeys) storey.floor.mirrorOn.value = storey === holder ? mirrorOn : 0
+      shell.floor.mirrorOn.value = mirrorOn * (below ? 1 - smooth(0, 0.3, Math.abs(holder.finish.light.rise.value)) : 1)
+      light.copy(own)
+      light.casters.value.forEach((c, i) => c.copy(cast.light.casters.value[i]))
 
       cabin.set(door, rattle, pressed, ready, t)
       const stop = currentStop(world)
-      const shown = Math.round(world.floor)
       cabin.show(
-        shown <= GROUND_FLOOR ? 'G' : String(shown),
-        phase === 'travel',
+        moving ? targetFloor(world) + 1 - fallen : world.floor,
+        moving,
         world.saved.length,
         world.total,
         caught || (stop?.mood === 'alarm' && phase === 'open'),
@@ -379,24 +440,26 @@ export async function createStage(
       surfaces.update()
 
       fade = approach(fade, phase === 'dead' ? 0.25 : 1, phase === 'dead' ? 4 : 2, dt)
-      dawn = approach(dawn, out ? 1 : 0, 1.5, dt)
-      lens.exposure = here.place.info.exposure
-      lens.focus = approach(lens.focus, door < 0.3 ? 1.8 : out ? 8 : Math.max(3, actors.nearest), 4, dt)
+      dawn = approach(dawn, out ? 1 : below?.dawn ? fallen * 0.5 : 0, 1.5, dt)
+      const cut = phase === 'exiting' ? 1 - 0.9 * (1 - smooth(0, 0.3, Math.abs(world.clock - STEP_OUT))) : 1
+      const exposure = here.place.info.exposure
+      lens.exposure = below ? mix(exposure, below.place.info.exposure, fallen) : exposure
+      lens.focus = approach(lens.focus, moving ? 6 : door < 0.3 ? 1.8 : out ? 8 : Math.max(3, actors.nearest), 4, dt)
       lens.dread = dread
-      lens.fade = fade * dip
+      lens.fade = fade * cut
       lens.hurt = phase === 'caught' ? Math.min(1, 0.4 + world.clock) : approach(lens.hurt, 0, 3, dt)
       lens.dawn = dawn
       lens.bloom = mix(0.45, 0.6, dawn)
       lens.pull = approach(lens.pull, mix(door < 0.3 ? 0.6 : 0.75, 0.45, dawn), 3, dt)
       camera.updateMatrixWorld()
-      spot.set(0, 1.5, here.place.info.exit).project(camera)
+      spot.set(0, 1.5 + own.rise.value, here.place.info.exit).project(camera)
       lens.source.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5)
-      lens.beyond = Math.max(2, camera.position.z - here.place.info.exit - (here === lobby ? 3 : 5))
-      lens.rays = light.door.value * (here === lobby ? 0.35 : 0.4 + light.flash.value * 0.6)
+      lens.beyond = Math.max(2, camera.position.z - here.place.info.exit - (here.dawn ? 3 : 5))
+      lens.rays = light.door.value * (here.dawn ? 0.35 : 0.4 + own.flash.value * 0.6)
       spot.set(subject?.x ?? 0, 1.2, subject?.z ?? -5).project(camera)
       lens.centre.x = approach(lens.centre.x, mix(0.5, spot.x * 0.5 + 0.5, 0.6), 2, dt)
       lens.centre.y = approach(lens.centre.y, mix(0.52, spot.y * 0.5 + 0.5, 0.5), 2, dt)
-      if (paint) optics.draw(scene, camera, (renderer) => shadows.draw(renderer, scene))
+      if (draw) paint(holder)
     },
   }
 }

@@ -10,6 +10,7 @@ interface MoodLook {
   fog: number
   fogColor: Vec3
   cabin: number
+  idle: number
 }
 
 export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
@@ -22,6 +23,7 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.03,
     fogColor: [0.035, 0.05, 0.07],
     cabin: 0.8,
+    idle: 0.5,
   },
   cold: {
     tint: [0.62, 0.9, 1.6],
@@ -32,6 +34,7 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.04,
     fogColor: [0.03, 0.055, 0.085],
     cabin: 0.7,
+    idle: 0.5,
   },
   alarm: {
     tint: [1.5, 0.32, 0.25],
@@ -42,6 +45,7 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.04,
     fogColor: [0.07, 0.03, 0.03],
     cabin: 0.7,
+    idle: 0.6,
   },
   dark: {
     tint: [1.1, 1, 0.9],
@@ -52,6 +56,7 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.05,
     fogColor: [0.03, 0.04, 0.06],
     cabin: 0.6,
+    idle: 0.5,
   },
   blackout: {
     tint: [1.3, 0.5, 0.35],
@@ -62,6 +67,7 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.05,
     fogColor: [0.03, 0.04, 0.065],
     cabin: 0.75,
+    idle: 0,
   },
   dawn: {
     tint: [1, 1, 1],
@@ -72,5 +78,6 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fog: 0.012,
     fogColor: [0.3, 0.26, 0.22],
     cabin: 1,
+    idle: 1,
   },
 }

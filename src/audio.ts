@@ -1,3 +1,4 @@
+import { EXIT_OPEN, pace, travelShare } from './sim/descent.ts'
 import { currentStop } from './sim/world.ts'
 import type { Cast, SimEvent, World } from './sim/types.ts'
 
@@ -138,6 +139,7 @@ export function createSound(
   const trims = new Map<Clip, number>()
   const loops = new Map<Clip, Loop>()
   let hum: GainNode | null = null
+  const motor: OscillatorNode[] = []
   let drone: GainNode | null = null
   let droneTone: BiquadFilterNode | null = null
   const pending: (() => void)[] = []
@@ -232,6 +234,7 @@ export function createSound(
       filter.frequency.value = 160
       osc.connect(filter).connect(hum)
       osc.start()
+      motor.push(osc)
     }
     drone = audio.createGain()
     drone.gain.value = 0
@@ -313,7 +316,9 @@ export function createSound(
       const blackout = currentStop(world)?.mood === 'blackout'
       const out = world.phase === 'exiting' || world.phase === 'escaped'
       hall.frequency.setTargetAtTime(300 + world.door * 9000, now(), 0.05)
-      hum.gain.setTargetAtTime(world.phase === 'travel' ? 0.12 : out ? 0 : 0.015, now(), 0.2)
+      const speed = world.phase === 'travel' ? pace(travelShare(world)) : 0
+      hum.gain.setTargetAtTime(out ? 0 : 0.015 + speed * 0.11, now(), 0.12)
+      for (const osc of motor) osc.detune.setTargetAtTime(speed * 500, now(), 0.12)
       level('rain_booth_loop', out ? 0.06 : 0.15 + world.door * 0.15)
       level('fluor_buzz_loop', out || blackout ? 0 : world.door * 0.12)
       const near = blackout || world.visitors.some((v) => v.state === 'walking' && v.z > -6)
@@ -380,13 +385,17 @@ export function createSound(
           for (const delay of knocks(beat(event.visitor.cast), 1.3))
             play('door_pound_steel', { gain: 0.45, delay, rate: 1.5 + Math.random() * 0.2, pan: event.visitor.x }, true)
           break
+        case 'leave':
+          tone(70, 0.5, 0.12, 0, 'triangle')
+          tone(52, 0.7, 0.1, 0.05)
+          break
         case 'caught':
           play('breach_jumpscare', { gain: 1.6 })
           break
         case 'ground':
           tone(659, 1.4, 0.1)
           tone(784, 2, 0.1, 0.35)
-          play('shutter_open', { gain: 0.5, rate: 0.9, from: 0.95, length: 1.6 })
+          play('shutter_open', { gain: 0.5, rate: 1.1, from: 0.95, length: EXIT_OPEN })
           ;[196, 262, 330, 392].forEach((f, i) => tone(f, 5, 0.05, 0.8 + i * 0.5, 'triangle'))
           break
         case 'escaped':

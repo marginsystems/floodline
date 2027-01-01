@@ -100,6 +100,44 @@ button:disabled {
   text-transform: uppercase;
   color: var(--dim);
 }
+#reel {
+  position: relative;
+  display: block;
+  min-width: 2ch;
+}
+#floor {
+  display: block;
+}
+#reel.rolling {
+  clip-path: inset(-3px -12px -3px -12px);
+}
+#reel.rolling #floor {
+  animation: roll-in 0.55s cubic-bezier(0.3, 1.25, 0.5, 1) backwards;
+}
+#reel.rolling::before {
+  content: attr(data-was);
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  animation: roll-out 0.4s cubic-bezier(0.5, 0, 0.7, 0.4) backwards;
+}
+@keyframes roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+@keyframes roll-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
+}
 #saved {
   transition: transform 0.4s var(--ease);
   transform-origin: left center;

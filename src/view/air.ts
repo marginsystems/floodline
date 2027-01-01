@@ -17,11 +17,12 @@ import { COMMON, withLight, type Light, type Uniforms } from './light.ts'
 import { MAIN_ONLY } from './optics.ts'
 
 const VERT = `
+uniform float rise;
 varying vec3 vWorld, vNormal;
 varying vec2 vUv;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.);
-  vWorld = w.xyz; vUv = uv;
+  vWorld = w.xyz - vec3(0., rise, 0.); vUv = uv;
   vNormal = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
@@ -31,7 +32,7 @@ ${COMMON}
 varying vec3 vWorld, vNormal;
 varying vec2 vUv;
 void main(){
-  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 v = normalize(eye - vWorld);
   float soft = pow(clamp(abs(dot(normalize(vNormal), v)), 1e-4, 1.), 3.);
   float y = clamp(vUv.y, 1e-4, 1.);
   float fall = pow(y, 1.8) * (1. - smoothstep(.9, 1., y));
@@ -48,7 +49,7 @@ void main(){
   vec2 p = vWorld.xy;
   float n = fbm(vec2(p.x * 1.1 + time * .06 + vWorld.z, p.y * 1.6 - time * .02));
   float low = exp(-p.y * 1.8) * smoothstep(0., .4, p.y) * (1. - smoothstep(.7, 1.5, p.y)) * (1. - smoothstep(.4, 1.25, abs(p.x)));
-  float a = smoothstep(.3, .85, n) * low * smoothstep(1.5, 4., length(vWorld - cameraPosition));
+  float a = smoothstep(.3, .85, n) * low * smoothstep(1.5, 4., length(vWorld - eye));
   vec3 c = (fogColor * baseTint * 2. * baseGain + hallTint * lampGain(vWorld.z) * .08 + stormLight(vWorld) * .5) * a * .25;
   gl_FragColor = vec4(safe(c), 1.);
 }`
@@ -94,7 +95,7 @@ void main(){
     size = .01;
   }
   vColor = vec3(.5, .6, .8) * .25 * baseGain + hallTint * lampColor * lampGain(p.z) * .8 + stormLight(p);
-  vec4 mv = viewMatrix * vec4(p, 1.);
+  vec4 mv = viewMatrix * vec4(p + vec3(0., rise, 0.), 1.);
   float px = size * scale / max(-mv.z, .1);
   vAlpha *= min(1., px / 2.5);
   gl_PointSize = clamp(px, 2.5, 64.);

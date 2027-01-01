@@ -16,6 +16,7 @@ const VERT = `
 #include <common>
 #include <morphtarget_pars_vertex>
 #include <skinning_pars_vertex>
+uniform float rise;
 varying vec3 vWorld, vNormal, vRest;
 varying vec2 vUv;
 void main(){
@@ -28,7 +29,7 @@ void main(){
   #include <morphtarget_vertex>
   #include <skinning_vertex>
   vec4 w = modelMatrix * vec4(transformed, 1.);
-  vWorld = w.xyz;
+  vWorld = w.xyz - vec3(0., rise, 0.);
   vNormal = normalize(mat3(modelMatrix) * objectNormal);
   vUv = uv;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -67,7 +68,7 @@ void main(){
   float rough = steady(n, clamp(arm.g * part.w, .28, 1.));
   vec3 f0 = mix(vec3(.04), albedo, metal);
   albedo *= 1. - metal * .6;
-  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 v = normalize(eye - vWorld);
   float h = clamp((vWorld.y - span.x) / span.y, 0., 1.);
   float up = smoothstep(.1, .85, h);
   vec3 light = mix(cubeAt(low, n), cubeAt(high, n), up);

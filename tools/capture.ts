@@ -1,8 +1,9 @@
 import type { Page } from 'playwright-core'
 import type { Staging } from '../src/debug.ts'
 import { FIRST_FLOOR, GROUND_FLOOR, inWater, LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
+import { TRAVEL_TIME } from '../src/sim/descent.ts'
 import type { Mood } from '../src/sim/types.ts'
-import { advance, harness } from './harness.ts'
+import { advance, harness, until } from './harness.ts'
 
 const out = process.argv[2] ?? 'shots'
 const only = (process.argv[3] ?? 'all').split(',')
@@ -23,9 +24,9 @@ try {
   if (wants('flow')) {
     await shot(page, 'title')
     await page.evaluate(() => window.floodline?.press())
-    await advance(page, 0.8)
+    await advance(page, 0.8 + TRAVEL_TIME / 2)
     await shot(page, 'travel')
-    await advance(page, 1.3)
+    await until(page, 'opening', 0.5)
     await shot(page, 'opening')
     await advance(page, 0.8)
     await shot(page, 'silhouette')
@@ -33,6 +34,30 @@ try {
     await shot(page, 'approach')
     await advance(page, 3.6)
     await shot(page, 'boarding')
+  }
+  if (wants('descent')) {
+    const ride = async (name: string, shares: readonly number[]): Promise<void> => {
+      await until(page, 'travel')
+      for (const share of shares) {
+        const clock = await page.evaluate(() => window.floodline?.world().clock ?? 0)
+        await advance(page, share * TRAVEL_TIME - clock)
+        await shot(page, `${name}-${Math.round(share * 100)}`, 150)
+      }
+    }
+    await stage(page, { tell: 'eyes', z: -2.2, cast: 'clerk', mood: 'calm', stop: 1, puddle: true })
+    await page.evaluate(() => window.floodline?.press())
+    await ride('descent', [0, 0.15, 0.3, 0.4, 0.5, 0.6, 0.7, 0.85, 0.99])
+    await until(page, 'opening')
+    await shot(page, 'descent-landed', 150)
+    await advance(page, 0.5)
+    await shot(page, 'descent-open', 150)
+    await stage(page, { tell: 'none', z: -5, cast: 'nurse', mood: 'cold', stop: FIRST_FLOOR - GROUND_FLOOR - 1 })
+    await page.evaluate(() => window.floodline?.press())
+    await ride('ground', [0.3, 0.5, 0.7, 0.9])
+    await until(page, 'exiting', 0.8)
+    await shot(page, 'ground-open', 150)
+    await advance(page, 1.5)
+    await shot(page, 'ground-out', 150)
   }
   if (only.includes('quick')) {
     await pose(page, 'q-far', { tell: 'none', z: -7.5, cast: 'clerk', mood: 'calm' })
@@ -138,7 +163,7 @@ try {
   }
   if (wants('end')) {
     await page.evaluate(() => window.floodline?.finish(9))
-    await advance(page, 3.2)
+    await until(page, 'exiting', 2)
     await shot(page, 'exit-1', 600)
     await advance(page, 2)
     await shot(page, 'exit-2', 300)
@@ -154,6 +179,8 @@ try {
     await shot(phone, 'phone-title')
     await pose(phone, 'phone-play', { tell: 'eyes', z: -3.2, mood: 'calm' })
     await pose(phone, 'phone-saved', { tell: 'none', z: -0.2, cast: 'nurse', mood: 'calm' })
+    await until(phone, 'travel', TRAVEL_TIME * 0.45)
+    await shot(phone, 'phone-descent', 200)
     await phone.evaluate(() => window.floodline?.finish(9))
     await advance(phone, 16)
     await shot(phone, 'phone-end', 3000)

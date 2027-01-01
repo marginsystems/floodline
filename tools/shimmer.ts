@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
-import { harness } from './harness.ts'
+import { TRAVEL_TIME } from '../src/sim/descent.ts'
+import { harness, until } from './harness.ts'
 
 interface Measure {
   mean: number
@@ -71,10 +72,8 @@ try {
   }
   await page.evaluate(() => window.floodline?.toggle('grain', false))
   await record('title')
-  await page.evaluate(() => {
-    window.floodline?.press()
-    window.floodline?.advance(2.4)
-  })
+  await page.evaluate(() => window.floodline?.press())
+  await until(page, 'opening', 0.8)
   await record('start')
   const empty = 3
   await page.evaluate((index) => {
@@ -83,23 +82,25 @@ try {
   }, empty)
   for (const smooth of [true, false]) {
     await page.evaluate(
-      ([index, on]) => {
+      ([index, on, travel]) => {
         const hook = window.floodline
         if (!hook) return
         hook.world().stops[index].mood = 'calm'
         hook.toggle('smooth', on)
         hook.skip(index)
-        hook.advance(4)
+        hook.advance(travel + 2.5)
       },
-      [empty, smooth] as const,
+      [empty, smooth, TRAVEL_TIME] as const,
     )
     await record(smooth ? 'hall-smaa' : 'hall-msaa')
   }
-  await page.evaluate(() => {
+  await page.evaluate((index) => {
     window.floodline?.toggle('smooth', true)
-    window.floodline?.skip(0)
-    window.floodline?.advance(0.9)
-  })
+    window.floodline?.skip(index)
+  }, empty)
+  await until(page, 'open', 0.5)
+  await page.evaluate(() => window.floodline?.press())
+  await until(page, 'shut')
   await record('doors')
 } finally {
   await kit.close()

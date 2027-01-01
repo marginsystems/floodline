@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { preview } from 'vite'
+import type { Phase } from '../src/sim/types.ts'
 
 export const PATIENCE = 240000
 
@@ -102,3 +103,14 @@ export async function settle(page: Page): Promise<void> {
 
 export const advance = (page: Page, seconds: number): Promise<void> =>
   page.evaluate((s) => window.floodline?.advance(s), seconds)
+
+export const until = (page: Page, phase: Phase, extra = 0): Promise<void> =>
+  page.evaluate(
+    ([goal, more]) => {
+      const hook = window.floodline
+      if (!hook) return
+      for (let i = 0; i < 1200 && hook.world().phase !== goal; i++) hook.advance(1 / 60)
+      hook.advance(more)
+    },
+    [phase, extra] as const,
+  )

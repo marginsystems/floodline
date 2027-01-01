@@ -1,4 +1,5 @@
 import type { Staging } from '../src/debug.ts'
+import { TRAVEL_TIME } from '../src/sim/descent.ts'
 
 export type Cue =
   | { do: 'stage'; staging: Staging }
@@ -89,13 +90,13 @@ export const SHOTS: readonly Shot[] = [
     seconds: 2.4,
     fadeIn: 0.4,
     dawn: true,
-    setup: [{ do: 'finish', saved: 99 }, wait(5.4)],
+    setup: [{ do: 'finish', saved: 99 }, wait(TRAVEL_TIME + 3.8)],
   },
   {
     name: 'tally',
     seconds: 3,
     fadeOut: 0.4,
-    setup: [{ do: 'finish', saved: 99 }, wait(7.8)],
+    setup: [{ do: 'finish', saved: 99 }, wait(TRAVEL_TIME + 6.2)],
     cues: [press(0)],
   },
 ]

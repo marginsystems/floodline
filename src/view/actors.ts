@@ -1,5 +1,6 @@
 import { Group, Vector3, type PerspectiveCamera } from 'three'
 import { approach, clamp, hash, mix, smooth, wobble } from '../math.ts'
+import { firstRide, travelShare } from '../sim/descent.ts'
 import { inWater, isMimic, isMonster } from '../sim/route.ts'
 import type { Cast, Visitor, World } from '../sim/types.ts'
 import { hesitating } from '../sim/world.ts'
@@ -234,13 +235,15 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     const bx = Math.sin(yaw) * 0.07
     const bz = Math.cos(yaw) * 0.07
     for (const foot of [rig.footAt(true, left), rig.footAt(false, right)]) {
-      const up = clamp((foot.y - 0.02) / 0.22)
+      const up = clamp((foot.y - group.position.y - 0.02) / 0.22)
       slots[cast++].set(foot.x - bx, foot.z - bz, 0.13 + up * 0.1, 0.75 * (1 - up * 0.85) * fade)
     }
   }
 
-  const watch = (world: World, dt: number, t: number): void => {
-    watched = world.phase === 'title' ? 1 : Math.max(0, watched - dt * 2.5)
+  const watch = (world: World, t: number): void => {
+    if (world.phase === 'title') watched = 1
+    else if (firstRide(world) && watched > 0) watched = 1 - smooth(0.45, 0.65, travelShare(world))
+    else watched = 0
     if (watched <= 0) {
       give(watcher)
       watcher = null
@@ -315,7 +318,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       actors.count = 0
       for (const c of light.casters.value) c.w = 0
       cast = 0
-      watch(world, dt, t)
+      watch(world, t)
       for (const actor of live.values()) actor.used = false
 
       for (const v of world.visitors) {

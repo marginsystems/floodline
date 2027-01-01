@@ -1,8 +1,9 @@
 import { PerspectiveCamera, Vector3 } from 'three'
 import { approach, hash, mix, smooth, wobble } from '../math.ts'
 import type { Angle } from '../debug.ts'
+import { pace, travelShare } from '../sim/descent.ts'
 import type { World } from '../sim/types.ts'
-import { TRAVEL_TIME } from '../sim/world.ts'
+import { STEP_OUT } from './levels.ts'
 
 interface Shot {
   x: number
@@ -37,6 +38,7 @@ export function createDirector(): Director {
   let lift = 0
   let shake = 0
   let bump = 0
+  let heave = 0
   let fresh = true
   let scripted: Angle | null = null
   let elapsed = 0
@@ -115,10 +117,10 @@ export function createDirector(): Director {
         goal.aimX = narrow ? 0 : -1.7
         goal.aimY = narrow ? 0.1 : 1.25
         goal.fov = base + 6
-      } else if (phase === 'travel' && !(world.index >= world.stops.length && clock > TRAVEL_TIME / 2)) {
-        goal.z = HOME.z + 0.35
-        goal.fov = base + 5
-        rate = 3
+      } else if (phase === 'travel') {
+        goal.z = HOME.z + 0.15
+        goal.fov = base + 2
+        rate = world.index === 0 ? 4 : 2
       } else if (phase === 'opening' || phase === 'open') {
         const tense = dread > 0.05 ? dread : 0
         goal.z = HOME.z - tense * 0.4
@@ -126,8 +128,8 @@ export function createDirector(): Director {
         if (lead && tense) goal.aimX += lead.x * 0.3
         rate = tense ? 2.5 : 2.6
       } else if (phase === 'closing' || phase === 'shut') {
-        goal.z = HOME.z + 0.3
-        goal.fov = base + 4
+        goal.z = HOME.z + 0.2
+        goal.fov = base + 3
         rate = 4
       } else if (phase === 'caught' || phase === 'dead') {
         goal.z = HOME.z + 0.3
@@ -135,8 +137,8 @@ export function createDirector(): Director {
         goal.aimX = goal.x
         goal.aimY = goal.y - 0.4
         rate = 8
-      } else if (phase === 'exiting' || phase === 'travel') {
-        const out = phase === 'travel' ? 0 : smooth(0, 12, clock)
+      } else if (phase === 'exiting' && clock > STEP_OUT) {
+        const out = smooth(0, 12, clock)
         goal.x = narrow ? -0.5 : -1.3
         goal.y = 1.75
         goal.z = mix(-0.4, -0.9, out)
@@ -156,12 +158,16 @@ export function createDirector(): Director {
       settle(rate, dt)
 
       shake = shake < 0.01 ? 0 : approach(shake, 0, 5, dt)
-      const moving = phase === 'travel' ? Math.sin(Math.PI * Math.min(1, clock / TRAVEL_TIME)) : 0
+      const share = travelShare(world)
+      const moving = phase === 'travel' ? pace(share) : 0
       bump = approach(bump, moving, 6, dt)
+      const surge = phase === 'travel' ? pace(share + 0.04) - pace(share - 0.04) : 0
+      heave = approach(heave, surge, 8, dt)
+      if (surge === 0 && Math.abs(heave) < 0.005) heave = 0
       const jolt = shake * 0.014
       camera.position.set(
         now.x + wobble(time * 22, 1) * jolt,
-        now.y + wobble(time * 22, 2) * jolt + Math.sin(time * 18) * 0.0025 * bump,
+        now.y + wobble(time * 22, 2) * jolt + Math.sin(time * 18) * 0.0025 * bump + heave * 0.06,
         now.z,
       )
       aim.set(now.aimX + wobble(time * 18, 4) * jolt * 2, now.aimY + wobble(time * 18, 5) * jolt * 2, -6)

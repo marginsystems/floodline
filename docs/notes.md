@@ -24,6 +24,20 @@ On one late floor the power is out and a lone stalker charges after 1.8 s. The l
 
 When nobody is left to come, the doors shut by themselves after 1.1 s, or after 4 s on an empty floor. A monster shut out rushes the doors and pounds. A resident shut out close by walks up and knocks. Both stop in front of a door window. The elevator waits for that, at most 4 s.
 
+## Between floors
+
+The ride down one floor takes 2.6 s. `src/sim/descent.ts` eases the speed up over the first third, holds it and eases it down again, which peaks near 1.8 m/s. The first ride of a run waits 0.8 s so that the camera is back inside the cabin and the doors are shut. A retry rides down into the same floor again. Whoever was shut out stays on the floor above and rides up with it. Visitors of the next floor start only when the elevator stops, so the ride adds no time to an encounter.
+
+At load `src/view/surface.ts` sorts the triangles of each baked set by depth. What lies on the cabin side of the doors stays put, what lies outside moves, and the outer shell that spans both is dropped. The front plates and the lintel of the doorway are hidden only while the elevator moves. The door windows hide that switch. Two copies of the corridor share geometry and textures, and each has its own light, mood and puddle. The cabin and the characters copy the light of the floor they belong to.
+
+Every shader works in the coordinates of its own floor. The uniform `rise` lifts the floor on screen and is taken off again before shading, so lamps, fog, wet streaks and shadows need no change. Use `eye` in place of `cameraPosition` in those shaders.
+
+Floors are 3.2 m apart, and 3.9 m above the taller lobby. While moving, the opening reaches 2.5 m (3.15 m in the lobby), so the wall between two floors is about 0.7 m and both floors show at once halfway down. `src/view/shaft.ts` builds that wall from the plaster and metal of the corridor. It takes its bounce light from the probes of the floors above and below, and adds light from the cabin and a small work lamp. The number of the next floor is painted behind the left window and the lamp hangs behind the right one.
+
+The door windows are 0.4 by 1.54 m, more than twice their first area, and their middles stay where people stop to knock. The single planar reflection follows the upper floor until it is 0.2 m below the eye and then the lower one. The other floor is left out of that pass.
+
+The next floor arrives with its lamps at about half strength, so that its shape reads on the way up. They come fully on as before, and characters still start as silhouettes. A blackout floor stays dark. The floor numbers on the panel and in the corner roll upward with the building.
+
 ## Signs
 
 The player has to judge a visitor before it transforms. A mimic looks, walks, speaks and glances around like the resident it copies, except for one small sign that shows for the whole approach, more than 4 s. No sound, flicker or screen effect comes with it.
@@ -71,13 +85,13 @@ A boarding resident walks past the camera to the side and fades only in the last
 
 Runners lean forward and glance back over the shoulder on the stalker's side. The turn is shared between the chest, neck and head, and is smaller for the old man so that his cane stays near the floor. The stalker leans further and reaches out while it runs.
 
-On the title screen the stalker waits 8 m down the corridor against the window, with the far lamps dimmed. It fades when the ride starts.
+On the title screen the stalker waits 8 m down the corridor against the window, with the far lamps dimmed. It rides up with that floor and fades out once the floor is above the eye.
 
 `?sprites` swaps in the flat cast of the first version for comparison.
 
 ## Camera
 
-The camera rests at (0.16, 1.32, 1.5) with a 55 degree view, a little closer than the bake preview so that faces read. From the third floor on, each floor shifts it a little sideways and in height, so the corridor shows parallax. It glides forward as the doors open and then holds still, because endless slow drift makes fine edges crawl. When a mimic shows itself it pushes in and widens slightly, which deepens the corridor behind the figure. The title and the tally use off-centre views from the doorway, and for the walk out it cuts to a view from inside the lobby. All movement is eased and comes to a full stop. Shakes use smooth noise and end completely.
+The camera rests at (0.16, 1.32, 1.5) with a 55 degree view, a little closer than the bake preview so that faces read. From the third floor on, each floor shifts it a little sideways and in height, so the corridor shows parallax. It glides forward as the doors open and then holds still, because endless slow drift makes fine edges crawl. When a mimic shows itself it pushes in and widens slightly, which deepens the corridor behind the figure. The title and the tally use off-centre views from the doorway, and on the ground floor, 0.3 s after the doors are fully open, it cuts to a view from inside the lobby. Between floors it lifts and sinks by about 2 cm with the acceleration. All movement is eased and comes to a full stop. Shakes use smooth noise and end completely.
 
 ## Rendering
 
@@ -91,7 +105,7 @@ Live light sits on top. A warm lamp in the cabin throws a beam through the door 
 
 The floor mixes a sharp planar reflection in the puddles with blurred, vertically stretched copies of it on damp tiles. Up to 16 ripples from steps and drips bend the reflection, and steps throw droplets. On a floor with a puddle, one pool about 4 m long lies across the path between 1 and 5.5 m out, where the reflection of an approaching visitor falls. Other floors are dry and nearly matte. Drops fall only into water.
 
-The lobby loads in the background after the game starts. The view dips briefly on the last ride down to hide the swap. If the lobby fails to load, the ending plays in the corridor.
+The lobby loads in the background after the game starts and rises into view like any other floor. Once the doors there are fully open, a short dip covers the cut to the camera inside the lobby. Nothing changes floors during that dip. If the lobby has not loaded when the last ride starts, the ending plays in the corridor.
 
 ## Shimmer
 
@@ -109,7 +123,7 @@ What caused crawling edges in the first version and what replaced it:
 
 Sound starts on the first press. `?mute` or `localStorage.setItem('floodline.audio', '{"muted":true}')` keeps it off. Sounds from the corridor pass through a low-pass filter that closes with the doors. Each clip is scaled toward the same loudness when it loads, because the recordings differ by more than 40 dB. Some clips begin with silence, so playback starts later in them. A clip that fails to load is skipped. Footsteps follow the landings in each clip and knocks follow the hits in the knock clip.
 
-Thunder follows each lightning flash after 0.25 to 1.85 s, sooner and louder for a nearer strike. Dark floors, blackouts and the last stop call a strike about a second after arrival. A low drone of detuned oscillators grows and opens up as the ride goes down, and stops on the ground floor.
+Thunder follows each lightning flash after 0.25 to 1.85 s, sooner and louder for a nearer strike. Dark floors, blackouts and the last stop call a strike about a second after arrival. The motor hum follows the speed of the elevator in loudness and pitch. A low drone of detuned oscillators grows and opens up as the ride goes down, and stops on the ground floor.
 
 ## Hosting
 

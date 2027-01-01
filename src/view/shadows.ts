@@ -1,5 +1,6 @@
 import {
   DepthTexture,
+  Matrix4,
   DoubleSide,
   MeshDepthMaterial,
   NearestFilter,
@@ -7,7 +8,6 @@ import {
   UnsignedIntType,
   Vector3,
   WebGLRenderTarget,
-  type Matrix4,
   type Scene,
   type WebGLRenderer,
 } from 'three'
@@ -55,12 +55,15 @@ function caster(fov: number, matrix: Matrix4): Caster {
 interface Shadows {
   aim: Vector3
   active: boolean
-  draw(renderer: WebGLRenderer, scene: Scene): void
+  draw(renderer: WebGLRenderer, scene: Scene, holder: Light, others: readonly Light[]): void
 }
 
 export function createShadows(light: Light): Shadows {
-  const beam = caster(70, light.beamMatrix.value)
-  const key = caster(100, light.keyMatrix.value)
+  const beam = caster(70, new Matrix4())
+  const key = caster(100, new Matrix4())
+  const raised = new Matrix4()
+  const from = new Vector3()
+  const to = new Vector3()
   light.beamShadow.value = beam.target.depthTexture
   light.keyShadow.value = key.target.depthTexture
   const depthOnly = new MeshDepthMaterial({ side: DoubleSide })
@@ -77,16 +80,25 @@ export function createShadows(light: Light): Shadows {
   const shadows: Shadows = {
     aim: new Vector3(0, 0, -4),
     active: false,
-    draw(renderer, scene) {
-      if (!shadows.active && cleared) return
-      cleared = !shadows.active
-      const background = scene.background
-      scene.background = null
-      scene.overrideMaterial = depthOnly
-      render(renderer, scene, beam, light.beamAt.value, ahead)
-      render(renderer, scene, key, light.keyAt.value, shadows.aim)
-      scene.overrideMaterial = null
-      scene.background = background
+    draw(renderer, scene, holder, others) {
+      if (shadows.active || !cleared) {
+        cleared = !shadows.active
+        const background = scene.background
+        scene.background = null
+        scene.overrideMaterial = depthOnly
+        const rise = holder.rise.value
+        render(renderer, scene, beam, light.beamAt.value, ahead)
+        from.copy(holder.keyAt.value).setY(holder.keyAt.value.y + rise)
+        to.copy(shadows.aim).setY(shadows.aim.y + rise)
+        render(renderer, scene, key, from, to)
+        scene.overrideMaterial = null
+        scene.background = background
+      }
+      for (const each of others) {
+        raised.makeTranslation(0, each.rise.value, 0)
+        each.beamMatrix.value.multiplyMatrices(beam.matrix, raised)
+        each.keyMatrix.value.multiplyMatrices(key.matrix, raised)
+      }
     },
   }
   return shadows

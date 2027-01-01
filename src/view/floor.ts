@@ -1,5 +1,6 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, Vector4 } from 'three'
 import type { Place } from './assets.ts'
+import { SEAM } from './levels.ts'
 import { CASTERS, COMMON, slot, withLight, type Light } from './light.ts'
 import { FLOOR_ONLY, type Mirrors } from './optics.ts'
 import { isWet, NO_POOL, type Pool } from './puddles.ts'
@@ -94,7 +95,7 @@ void main(){
   }
   float shadeAmt = key > 0. ? mix(1., .3 + .7 * keyLit(vWorld), key) : 1.;
   vec3 light = (base * mix(1., shadeAmt, .4 + dawnKey * .5) + hall * shadeAmt) * bakedOn * contact + stormLight(vWorld) * .5;
-  vec3 v = normalize(cameraPosition - vWorld);
+  vec3 v = normalize(eye - vWorld);
   float rough = mix(mix(arm.g, .35, dampness), .25, wet);
   vec3 c = albedo * light * arm.r;
   c += liveLight(vWorld, n, v, albedo, vec3(.04), rough, 0.) * contact * (1. - wet * .7);
@@ -129,6 +130,7 @@ export function createFloor(
   pools: readonly Pool[],
   sheen: number,
   slots = pools.length,
+  inside = false,
 ): Floor {
   const { min, max, tile } = place.info.floor
   const rings = Array.from({ length: RINGS }, () => new Vector4(0, 0, -10, 0))
@@ -169,10 +171,11 @@ export function createFloor(
       gloss: { value: dawn ? 1 : 0.25 },
     }),
   })
-  const geometry = new PlaneGeometry(max[0] - min[0], max[1] - min[1])
+  const [near, far] = inside ? [SEAM, max[1]] : [min[1], SEAM]
+  const geometry = new PlaneGeometry(max[0] - min[0], far - near)
   geometry.rotateX(-Math.PI / 2)
   const mesh = new Mesh(geometry, material)
-  mesh.position.set((min[0] + max[0]) / 2, 0, (min[1] + max[1]) / 2)
+  mesh.position.set((min[0] + max[0]) / 2, 0, (near + far) / 2)
   mesh.layers.set(FLOOR_ONLY)
   return {
     mesh,

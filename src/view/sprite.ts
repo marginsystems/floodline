@@ -20,12 +20,13 @@ import { stillWarp, type Maker } from './rig.ts'
 import { createSkin } from './skin.ts'
 
 const VERT = `
+uniform float rise;
 varying vec2 vUv;
 varying vec3 vWorld;
 void main(){
   vUv = uv;
   vec4 w = modelMatrix * vec4(position, 1.);
-  vWorld = w.xyz;
+  vWorld = w.xyz - vec3(0., rise, 0.);
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
 
@@ -222,7 +223,8 @@ export async function loadSprites(light: Light): Promise<Maker> {
       blend,
       warp,
       headAt: (out) => out.set((head.x - 0.5) * mesh.scale.x, head.y * mesh.scale.y, 0).add(root.position),
-      footAt: (left, out) => out.set(root.position.x + (left ? 0.1 : -0.1), 0, root.position.z),
+      footAt: (left, out) =>
+        out.set(root.position.x + (left ? 0.1 : -0.1), root.parent?.position.y ?? 0, root.position.z),
       pose(phase) {
         const weight = (name: (typeof CLIPS)[number]): number => blend.weights.get(name) ?? 0
         const moving = weight('walk') + weight('creep') + weight('run') * 1.6

@@ -16,6 +16,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { wobble } from '../math.ts'
 import type { Place } from './assets.ts'
 import type { Vec3 } from './field.ts'
+import { floorName, PANE, roll } from './levels.ts'
 import type { Surfaces } from './surface.ts'
 
 interface Screen {
@@ -26,7 +27,7 @@ interface Screen {
 interface Cabin {
   group: Group
   set(open: number, shake: number, pressed: number, ready: number, time: number): void
-  show(floor: string, arrow: boolean, saved: number, total: number, alarm: boolean): void
+  show(floor: number, arrow: boolean, saved: number, total: number, alarm: boolean): void
 }
 
 function screen(width: number, height: number): Screen {
@@ -83,14 +84,14 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     tiling: [0.4, 1],
   })
   plate.gain = 0.6
-  const glass = new MeshBasicMaterial({ color: new Color(0.02, 0.03, 0.035), transparent: true, opacity: 0.18 })
+  const glass = new MeshBasicMaterial({ color: new Color(0.02, 0.03, 0.035), transparent: true, opacity: 0.1 })
 
   const leaves = [-1, 1].map((side) => {
     const leaf = new Group()
     const w = 0.64
     const h = 2.18
     const d = 0.04
-    const hole = { x0: 0.17, x1: 0.45, y0: 0.95, y1: 1.9 }
+    const hole = PANE
     const slab = (
       x0: number,
       x1: number,
@@ -112,14 +113,14 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     slab(hole.x1, w, 0, h)
     slab(hole.x0, hole.x1, 0, hole.y0)
     slab(hole.x0, hole.x1, hole.y1, h)
-    slab(0.002, 0.024, 0, h, dark.material, d - 0.008)
+    slab(0, 0.024, 0, h, dark.material, d - 0.008)
     const f = 0.025
     const lip = 0.006
     slab(hole.x0 - f, hole.x1 + f, hole.y0 - f, hole.y0 + lip, dark.material, d + 0.014)
     slab(hole.x0 - f, hole.x1 + f, hole.y1 - lip, hole.y1 + f, dark.material, d + 0.014)
     slab(hole.x0 - f, hole.x0 + lip, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
     slab(hole.x1 - lip, hole.x1 + f, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
-    slab(0.05, w - 0.02, 0.1, 0.32, dark.material, d + 0.008)
+    slab(0.06, w - 0.06, 0.1, 0.3, dark.material, d + 0.008)
     const pane = part(leaf, new PlaneGeometry(hole.x1 - hole.x0, hole.y1 - hole.y0), glass, [
       (side * (hole.x0 + hole.x1)) / 2,
       (hole.y0 + hole.y1) / 2,
@@ -193,7 +194,9 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
       rim.color.setRGB(0.5 * pulse, 0.05 * pulse, 0.02 * pulse)
     },
     show(floor, arrow, saved, total, alarm) {
-      const key = `${floor}${arrow}${saved}${alarm}`
+      const { from, to, share } = roll(floor)
+      const turned = Math.round(share * 24) / 24
+      const key = `${from}:${turned}${arrow}${saved}${alarm}`
       if (key === shown) return
       shown = key
       const { ctx, map } = display
@@ -205,7 +208,15 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
       ctx.font = 'bold 150px "Courier New", monospace'
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
-      ctx.fillText(floor, 350, 105)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(140, 20, 244, 165)
+      ctx.clip()
+      ctx.globalAlpha = 1 - turned
+      if (turned < 1) ctx.fillText(floorName(from), 350, 105 - turned * 130)
+      ctx.globalAlpha = turned
+      if (turned > 0) ctx.fillText(floorName(to), 350, 105 + (1 - turned) * 130)
+      ctx.restore()
       if (arrow) {
         ctx.beginPath()
         ctx.moveTo(50, 80)

@@ -130,6 +130,7 @@ try {
   await until(`#saved:text-is("1/${total}")`)
   say('first resident saved')
   await until(at(1))
+  await shot('3-descent')
   await until('body.ready')
   await until('#hint.bad.shown')
   await page.keyboard.press('KeyP')

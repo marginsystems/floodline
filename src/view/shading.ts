@@ -2,11 +2,12 @@ import { SHADOWS } from './shadows.ts'
 
 export const VERTEX = `
 attribute vec2 uv1;
+uniform float rise;
 varying vec3 vWorld, vNormal;
 varying vec2 vUv, vUv1;
 void main(){
   vec4 w = modelMatrix * vec4(position, 1.);
-  vWorld = w.xyz;
+  vWorld = w.xyz - vec3(0., rise, 0.);
   vNormal = normalize(mat3(modelMatrix) * normal);
   vUv = uv; vUv1 = uv1;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -70,7 +71,7 @@ vec3 liveLight(vec3 p, vec3 n, vec3 v, vec3 albedo, vec3 f0, float rough, float 
 }
 vec3 shade(vec3 p, vec3 g, vec3 n, vec3 albedo, float rough, float metal, float ao, vec3 light){
   rough = steady(n, rough);
-  vec3 v = normalize(cameraPosition - p);
+  vec3 v = normalize(eye - p);
   vec3 f0 = mix(vec3(.04), albedo, metal);
   float nv = clamp(dot(n, v), 0., 1.);
   vec3 fres = f0 + (max(vec3(1. - rough), f0) - f0) * pow(1. - nv, 5.);

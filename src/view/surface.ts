@@ -1,5 +1,8 @@
 import {
+  BufferAttribute,
+  BufferGeometry,
   Color,
+  Group,
   DataTexture,
   DoubleSide,
   Mesh,
@@ -8,13 +11,13 @@ import {
   ShaderMaterial,
   Vector2,
   Vector3,
-  type Group,
   type Texture,
 } from 'three'
 import { mix, smooth } from '../math.ts'
 import type { Place, Surface } from './assets.ts'
 import { emptyCube, sampleField, type Vec3 } from './field.ts'
-import { COMMON, slot, withLight, type Light } from './light.ts'
+import { partOf, type Part } from './levels.ts'
+import { COMMON, createLight, slot, withLight, type Light } from './light.ts'
 import { SHADING, VERTEX } from './shading.ts'
 
 const BAKED = `
@@ -129,16 +132,37 @@ interface Probed {
 
 export type Probe = (at: Vec3, out: Vector3[], gain?: number) => void
 
-export interface Surfaces {
+export interface Finish {
+  light: Light
   wallTint: Color
   damp: { value: number }
+  probe: Probe
+  use(place: Place): void
+}
+
+interface Pieces {
+  cabin: Group
+  plates: Group
+  outside: Group
+}
+
+export interface Surfaces {
+  home: Finish
   bakedOn: { value: number }
   probesOn: { value: number }
-  probe: Probe
-  dress(place: Place): Group
-  use(place: Place): void
+  finish(place: Place): Finish
+  dress(place: Place, finish: Finish, parts: readonly Kept[]): Pieces
+  surface(place: Place, name: string): Surface
   probed(surface: Surface | null, at: Vec3, look?: Look): Probed
   update(): void
+}
+
+type Kept = Exclude<Part, 'shell'>
+
+interface Cut {
+  source: MeshStandardMaterial
+  part: Kept
+  geometry: BufferGeometry
 }
 
 export function plain(r: number, g: number, b: number): Texture {
@@ -151,108 +175,153 @@ export function cubeSlots(): Vector3[] {
   return Array.from({ length: 6 }, () => new Vector3())
 }
 
+function cut(geometry: BufferGeometry, source: MeshStandardMaterial): Cut[] {
+  const index = geometry.getIndex()
+  if (!index) return [{ source, part: 'outside', geometry }]
+  const at = geometry.getAttribute('position')
+  const lists: Record<Part, number[]> = { cabin: [], plates: [], outside: [], shell: [] }
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i)
+    const b = index.getX(i + 1)
+    const c = index.getX(i + 2)
+    const near = Math.min(at.getZ(a), at.getZ(b), at.getZ(c))
+    const far = Math.max(at.getZ(a), at.getZ(b), at.getZ(c))
+    const low = Math.min(at.getY(a), at.getY(b), at.getY(c))
+    const high = Math.max(at.getY(a), at.getY(b), at.getY(c))
+    lists[partOf(near, far, low, high)].push(a, b, c)
+  }
+  const parts: Kept[] = ['cabin', 'plates', 'outside']
+  const used = parts.filter((part) => lists[part].length)
+  if (used.length === 1 && !lists.shell.length) return [{ source, part: used[0], geometry }]
+  return used.map((part) => {
+    const piece = new BufferGeometry()
+    for (const [name, attribute] of Object.entries(geometry.attributes)) piece.setAttribute(name, attribute)
+    piece.setIndex(new BufferAttribute(new Uint32Array(lists[part]), 1))
+    return { source, part, geometry: piece }
+  })
+}
+
 export function createSurfaces(first: Place, light: Light, anisotropy: number): Surfaces {
-  let here = first
-  const wallTint = new Color(1, 1, 1)
-  const damp = { value: 0.6 }
   const bakedOn = { value: 1 }
   const probesOn = { value: 1 }
   const flat: Surface = { color: plain(255, 255, 255), normal: plain(128, 128, 255), arm: plain(255, 255, 255) }
   const items: { item: Probed; cube: Vector3[] }[] = []
   const base = emptyCube()
   const hall = emptyCube()
-  const enter = (place: Place): void => {
-    here = place
-    light.use(place.info, place.env)
-    const [x, , z] = place.info.lamps[0] ?? [0, 2.7, -2]
-    sampleField(place.field.grid, place.field.hall, [x, 1.5, z], hall)
-    const peak = Math.max(hall[6], hall[7], hall[8], 1e-4)
-    light.lampColor.value.setRGB(hall[6] / peak, hall[7] / peak, hall[8] / peak)
-  }
-  enter(first)
+  const cuts = new Map<Place, Cut[]>()
 
-  const probe: Probe = (at, out, gain = 1) => {
-    const { field, info } = here
-    sampleField(field.grid, field.base, at, base)
-    sampleField(field.grid, field.hall, at, hall)
-    const gains = light.lamps.value
-    let sum = 0
-    let total = 0
-    light.lampAt.value.forEach((lamp, i) => {
-      const d = (at[2] - lamp.z) / 1.7
-      const w = Math.exp(-d * d) + 1e-4
-      sum += w * gains.getComponent(i)
-      total += w
+  const cutsOf = (place: Place): Cut[] => {
+    const known = cuts.get(place)
+    if (known) return known
+    const found: Cut[] = []
+    place.world.traverse((node) => {
+      if (!(node instanceof Mesh)) return
+      const source: unknown = node.material
+      if (!(source instanceof MeshStandardMaterial)) return
+      for (const map of [source.map, source.normalMap, source.roughnessMap]) if (map) map.anisotropy = anisotropy
+      found.push(...cut((node as Mesh).geometry, source))
     })
-    const inside = smooth(-0.08, 0.08, at[2])
-    const door = light.door.value
-    const b = light.baseGain.value * mix(1, mix(0.55, 1, door), smooth(-4, -0.1, at[2])) * (1 - inside)
-    const own = light.cabinGain.value * inside
-    const h = (sum / total) * mix(1, door * door * Math.exp(-Math.max(at[2], 0) * 0.6), inside)
-    const tint = light.hallTint.value
-    const cool = light.baseTint.value
-    const storm = light.flash.value * Math.exp(-Math.max(at[2] - info.exit, 0) * 0.16) * mix(1, door, inside)
-    const k = gain * probesOn.value
-    for (let i = 0; i < 6; i++) {
-      const s = storm * (i === 5 ? 1 : 0.4)
-      const j = i * 3
-      out[i].set(
-        (base[j] * (b * cool.r + own) + hall[j] * h * tint.r) * k + s * 0.55,
-        (base[j + 1] * (b * cool.g + own) + hall[j + 1] * h * tint.g) * k + s * 0.7,
-        (base[j + 2] * (b * cool.b + own) + hall[j + 2] * h * tint.b) * k + s,
-      )
-    }
+    cuts.set(place, found)
+    return found
   }
 
+  const finish = (start: Place, own: Light): Finish => {
+    let here = start
+    const use = (place: Place): void => {
+      here = place
+      own.use(place.info, place.env)
+      const [x, , z] = place.info.lamps[0] ?? [0, 2.7, -2]
+      sampleField(place.field.grid, place.field.hall, [x, 1.5, z], hall)
+      const peak = Math.max(hall[6], hall[7], hall[8], 1e-4)
+      own.lampColor.value.setRGB(hall[6] / peak, hall[7] / peak, hall[8] / peak)
+    }
+    use(start)
+    const probe: Probe = (at, out, gain = 1) => {
+      const { field, info } = here
+      sampleField(field.grid, field.base, at, base)
+      sampleField(field.grid, field.hall, at, hall)
+      const gains = own.lamps.value
+      let sum = 0
+      let total = 0
+      own.lampAt.value.forEach((lamp, i) => {
+        const d = (at[2] - lamp.z) / 1.7
+        const w = Math.exp(-d * d) + 1e-4
+        sum += w * gains.getComponent(i)
+        total += w
+      })
+      const inside = smooth(-0.08, 0.08, at[2])
+      const door = own.door.value
+      const b = own.baseGain.value * mix(1, mix(0.55, 1, door), smooth(-4, -0.1, at[2])) * (1 - inside)
+      const cabin = own.cabinGain.value * inside
+      const h = (sum / total) * mix(1, door * door * Math.exp(-Math.max(at[2], 0) * 0.6), inside)
+      const tint = own.hallTint.value
+      const cool = own.baseTint.value
+      const storm = own.flash.value * Math.exp(-Math.max(at[2] - info.exit, 0) * 0.16) * mix(1, door, inside)
+      const k = gain * probesOn.value
+      for (let i = 0; i < 6; i++) {
+        const s = storm * (i === 5 ? 1 : 0.4)
+        const j = i * 3
+        out[i].set(
+          (base[j] * (b * cool.r + cabin) + hall[j] * h * tint.r) * k + s * 0.55,
+          (base[j + 1] * (b * cool.g + cabin) + hall[j + 1] * h * tint.g) * k + s * 0.7,
+          (base[j + 2] * (b * cool.b + cabin) + hall[j + 2] * h * tint.b) * k + s,
+        )
+      }
+    }
+    return { light: own, wallTint: new Color(1, 1, 1), damp: { value: 0.6 }, probe, use }
+  }
+
+  const material = (place: Place, source: MeshStandardMaterial, on: Finish): ShaderMaterial => {
+    if (source.name.startsWith('lamp_'))
+      return new ShaderMaterial({
+        vertexShader: VERTEX,
+        fragmentShader: GLOW,
+        side: source.side,
+        uniforms: withLight(on.light, {
+          colorMap: slot(source.emissiveMap ?? source.map ?? flat.color),
+          glowTint: { value: source.emissiveMap ? source.emissive : new Color(1, 1, 1) },
+          strength: { value: source.emissiveIntensity },
+          isHall: { value: source.name === 'lamp_hall' ? 1 : 0 },
+          windowed: { value: place.info.sky ? 0 : 1 },
+        }),
+      })
+    const arm = source.roughnessMap ?? source.metalnessMap
+    return new ShaderMaterial({
+      vertexShader: VERTEX,
+      fragmentShader: BAKED,
+      side: source.alphaTest > 0 ? DoubleSide : source.side,
+      uniforms: withLight(on.light, {
+        colorMap: slot(source.map ?? flat.color),
+        normalMap: slot(source.normalMap ?? flat.normal),
+        armMap: slot(arm ?? flat.arm),
+        factor: { value: source.color },
+        factors: { value: new Vector2(source.roughness, source.metalness) },
+        cutout: { value: source.alphaTest || (source.transparent ? 0.5 : -1) },
+        lightBase: slot(place.light.base),
+        lightHall: slot(place.light.hall),
+        wallTint: { value: on.wallTint },
+        damp: on.damp,
+        bakedOn,
+      }),
+    })
+  }
+
+  const home = finish(first, light)
   return {
-    wallTint,
-    damp,
+    home,
     bakedOn,
     probesOn,
-    probe,
-    use: enter,
-    dress(place) {
-      place.world.traverse((node) => {
-        if (!(node instanceof Mesh)) return
-        const source: unknown = node.material
-        if (!(source instanceof MeshStandardMaterial)) return
-        for (const map of [source.map, source.normalMap, source.roughnessMap]) if (map) map.anisotropy = anisotropy
-        if (source.name.startsWith('lamp_')) {
-          node.material = new ShaderMaterial({
-            vertexShader: VERTEX,
-            fragmentShader: GLOW,
-            side: source.side,
-            uniforms: withLight(light, {
-              colorMap: slot(source.emissiveMap ?? source.map ?? flat.color),
-              glowTint: { value: source.emissiveMap ? source.emissive : new Color(1, 1, 1) },
-              strength: { value: source.emissiveIntensity },
-              isHall: { value: source.name === 'lamp_hall' ? 1 : 0 },
-              windowed: { value: place.info.sky ? 0 : 1 },
-            }),
-          })
-          return
-        }
-        const arm = source.roughnessMap ?? source.metalnessMap
-        node.material = new ShaderMaterial({
-          vertexShader: VERTEX,
-          fragmentShader: BAKED,
-          side: source.alphaTest > 0 ? DoubleSide : source.side,
-          uniforms: withLight(light, {
-            colorMap: slot(source.map ?? flat.color),
-            normalMap: slot(source.normalMap ?? flat.normal),
-            armMap: slot(arm ?? flat.arm),
-            factor: { value: source.color },
-            factors: { value: new Vector2(source.roughness, source.metalness) },
-            cutout: { value: source.alphaTest || (source.transparent ? 0.5 : -1) },
-            lightBase: slot(place.light.base),
-            lightHall: slot(place.light.hall),
-            wallTint: { value: wallTint },
-            damp,
-            bakedOn,
-          }),
-        })
-      })
-      return place.world
+    finish: (place) => finish(place, createLight(light)),
+    dress(place, on, parts) {
+      const pieces: Pieces = { cabin: new Group(), plates: new Group(), outside: new Group() }
+      for (const { source, part, geometry } of cutsOf(place))
+        if (parts.includes(part)) pieces[part].add(new Mesh(geometry, material(place, source, on)))
+      return pieces
+    },
+    surface(place, name) {
+      const source = cutsOf(place).find((piece) => piece.source.name === name)?.source
+      if (!source?.map || !source.normalMap || !source.roughnessMap) return flat
+      return { color: source.map, normal: source.normalMap, arm: source.roughnessMap }
     },
     probed(surface, at, look = {}) {
       const maps = surface ?? flat
@@ -277,7 +346,7 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
       return item
     },
     update() {
-      for (const { item, cube } of items) probe(item.at, cube, item.gain)
+      for (const { item, cube } of items) home.probe(item.at, cube, item.gain)
     },
   }
 }

@@ -27,6 +27,9 @@ export interface Light {
   fogColor: Slot<Color>
   far: Slot<number>
   mirrorPass: Slot<number>
+  rise: Slot<number>
+  ranges: Slot<Vector2>
+  power: Slot<number>
   casters: Slot<Vector4[]>
   beamMatrix: Slot<Matrix4>
   keyMatrix: Slot<Matrix4>
@@ -34,49 +37,70 @@ export interface Light {
   keyShadow: Slot<Texture | null>
   envMap: Slot<Texture | null>
   use(info: BakeInfo, env: Texture): void
+  copy(from: Light): void
 }
 
-export function createLight(): Light {
+const BEAM_HEIGHT = 2.3
+
+export function createLight(from?: Light): Light {
   const shared = {
     baseGain: { value: 1 },
     baseTint: { value: new Color(1, 1, 1) },
-    cabinGain: { value: 1 },
+    cabinGain: from?.cabinGain ?? { value: 1 },
     lamps: { value: new Vector4(1, 1, 1, 1) },
     lampAt: { value: [0, 1, 2, 3].map(() => new Vector3()) },
     hallTint: { value: new Color(1, 1, 1) },
     lampColor: { value: new Color(1, 1, 1) },
-    door: { value: 1 },
-    time: { value: 0 },
+    door: from?.door ?? { value: 1 },
+    time: from?.time ?? { value: 0 },
     flash: { value: 0 },
     beam: { value: 0 },
     beamColor: { value: new Color(1, 0.84, 0.66) },
-    beamAt: { value: new Vector3(0.3, 2.3, 1.1) },
+    beamAt: { value: new Vector3(0.3, BEAM_HEIGHT, 1.1) },
     key: { value: 0 },
     keyAt: { value: new Vector3(0, 2.7, -6) },
     fog: { value: 0.04 },
     fogColor: { value: new Color(0.04, 0.055, 0.07) },
     far: { value: -15 },
-    mirrorPass: { value: 0 },
+    mirrorPass: from?.mirrorPass ?? { value: 0 },
+    rise: { value: 0 },
+    ranges: { value: new Vector2(1, 1) },
+    power: { value: 2.5 },
     casters: { value: Array.from({ length: CASTERS }, () => new Vector4()) },
     beamMatrix: { value: new Matrix4() },
     keyMatrix: { value: new Matrix4() },
-    beamShadow: slot(null),
-    keyShadow: slot(null),
+    beamShadow: from?.beamShadow ?? slot(null),
+    keyShadow: from?.keyShadow ?? slot(null),
     envMap: slot(null),
   }
-  const ranges = { value: new Vector2(1, 1) }
-  const power = { value: 2.5 }
   return {
     ...shared,
-    uniforms: { ...shared, ranges, power },
+    uniforms: shared,
     use(info, env) {
-      ranges.value.set(info.range.base, info.range.hall)
-      power.value = info.power
+      shared.ranges.value.set(info.range.base, info.range.hall)
+      shared.power.value = info.power
       shared.lampAt.value.forEach((at, i) => at.set(...(info.lamps[i] ?? [0, 2.7, -3 - i * 3])))
       shared.far.value = info.exit
       shared.envMap.value = env
     },
+    copy(other) {
+      for (const name of ['baseGain', 'beam', 'key', 'fog', 'far', 'flash'] as const)
+        shared[name].value = other[name].value
+      for (const name of ['baseTint', 'hallTint', 'lampColor', 'fogColor'] as const)
+        shared[name].value.copy(other[name].value)
+      shared.lamps.value.copy(other.lamps.value)
+      shared.lampAt.value.forEach((at, i) => at.copy(other.lampAt.value[i]))
+      shared.keyAt.value.copy(other.keyAt.value)
+      shared.envMap.value = other.envMap.value
+      shared.ranges.value.copy(other.ranges.value)
+      shared.power.value = other.power.value
+    },
   }
+}
+
+export function lift(light: Light, rise: number): void {
+  light.rise.value = rise
+  light.beamAt.value.y = BEAM_HEIGHT - rise
 }
 
 export function withLight(light: Light, extra: Uniforms): Uniforms {
@@ -88,7 +112,8 @@ export function slot(value: Texture | null): Slot<Texture | null> {
 }
 
 export const COMMON = `
-uniform float baseGain, cabinGain, door, time, flash, beam, key, fog, power, mirrorPass, far;
+uniform float baseGain, cabinGain, door, time, flash, beam, key, fog, power, mirrorPass, far, rise;
+#define eye (cameraPosition - vec3(0., rise, 0.))
 uniform vec4 lamps;
 uniform vec3 lampAt[4];
 uniform vec3 hallTint, lampColor, baseTint, beamColor, fogColor, beamAt, keyAt;
@@ -139,8 +164,8 @@ float beamMask(vec3 p){
 }
 
 vec3 applyFog(vec3 c, vec3 p){
-  vec3 eye = vec3(cameraPosition.x, abs(cameraPosition.y), cameraPosition.z);
-  float dist = length(p - eye);
+  vec3 seen = vec3(eye.x, abs(eye.y), eye.z);
+  float dist = length(p - seen);
   float outside = max(-p.z, 0.) / max(dist, 1e-3);
   float amount = 1. - exp(-fog * dist * min(outside * 1.15, 1.));
   vec3 air = fogColor * baseTint * baseGain + hallTint * lampGain(p.z) * .006 + stormLight(p) * .25;

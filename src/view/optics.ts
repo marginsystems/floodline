@@ -62,7 +62,13 @@ interface Optics {
   mirrors: Mirrors
   anisotropy: number
   lens: Lens
-  draw(scene: Scene, camera: PerspectiveCamera, before: (renderer: WebGLRenderer) => void): void
+  plane: number
+  draw(
+    scene: Scene,
+    camera: PerspectiveCamera,
+    before: (renderer: WebGLRenderer) => void,
+    reflecting?: (on: boolean) => void,
+  ): void
   resize(camera: PerspectiveCamera): void
   report(): Report
 }
@@ -197,19 +203,20 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const fit = (t: WebGLRenderTarget, w: number, h: number, shift: number): void =>
     t.setSize(Math.max(1, w >> shift), Math.max(1, h >> shift))
 
-  return {
+  const optics: Optics = {
     renderer,
     mirrors: { sharp: reflection.texture, soft: blur[1].texture, wide: blur[3].texture, size },
     anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy()),
     lens,
-    draw(scene, camera, before) {
+    plane: 0,
+    draw(scene, camera, before, reflecting) {
       renderer.info.reset()
       before(renderer)
       camera.updateMatrixWorld()
       mirror.copy(camera, false)
       mirror.layers.set(0)
       mirror.layers.enable(MIRROR_ONLY)
-      mirror.position.y = -camera.position.y
+      mirror.position.y = 2 * optics.plane - camera.position.y
       camera.getWorldDirection(dir)
       dir.y = -dir.y
       mirror.up.setFromMatrixColumn(camera.matrixWorld, 1)
@@ -217,8 +224,10 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       mirror.up.z = -mirror.up.z
       mirror.lookAt(dir.add(mirror.position))
       light.mirrorPass.value = 1
+      reflecting?.(true)
       renderer.setRenderTarget(reflection)
       renderer.render(scene, mirror)
+      reflecting?.(false)
       light.mirrorPass.value = 0
       halve(blur, reflection, 0)
       renderer.setRenderTarget(target)
@@ -271,4 +280,5 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       return { width: target.width, height: target.height, samples, calls, triangles, renderer: String(name) }
     },
   }
+  return optics
 }

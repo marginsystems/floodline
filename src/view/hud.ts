@@ -2,6 +2,7 @@ import { FIRST_FLOOR, GROUND_FLOOR, isMimic, isMonster } from '../sim/route.ts'
 import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score.ts'
 import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
 import { STEP } from '../sim/world.ts'
+import { floorName } from './levels.ts'
 import { greeting, lineFor, type Moment } from './lines.ts'
 import { SIGNS, type Sign } from './signs.ts'
 
@@ -53,8 +54,6 @@ function make(tag: string, className: string, text = ''): HTMLElement {
   element.textContent = text
   return element
 }
-
-const floorName = (floor: number): string => (Math.round(floor) <= GROUND_FLOOR ? 'G' : String(Math.round(floor)))
 
 function face({ cast, floor }: Rescue, lost: boolean, order: number): HTMLElement {
   const tile = make('div', lost ? 'face lost' : 'face')
@@ -181,6 +180,7 @@ export function createHud(): Hud {
   const tally = text('#tally')
   const faces = text('#faces')
   const floor = text('#floor')
+  const reel = text('#reel')
   const saved = text('#saved')
   const points = text('#points')
   const ranked = text('#rank')
@@ -326,7 +326,7 @@ export function createHud(): Hud {
         case 'leave':
           card.classList.remove('shown')
           voice.clear(clock(world) + 0.6)
-          if (world.index === world.stops.length - 1) say('One more floor.', 1.6)
+          if (world.index === world.stops.length - 1) say('One more floor.', 2.2)
           break
         case 'arrive':
           pending = event.stop.hint
@@ -400,7 +400,13 @@ export function createHud(): Hud {
       voice.tick(clock(world))
       write(points, String(score(world)))
       document.body.classList.toggle('leaving', world.phase === 'exiting')
-      write(floor, floorName(world.floor))
+      const was = floor.textContent
+      if (write(floor, floorName(world.floor)) && was && world.phase === 'travel') {
+        reel.dataset.was = was
+        reel.classList.remove('rolling')
+        void reel.offsetWidth
+        reel.classList.add('rolling')
+      }
       const down = Math.min(1, Math.max(0, (FIRST_FLOOR - world.floor) / (FIRST_FLOOR - GROUND_FLOOR)))
       car.style.transform = `translateX(${(down * (rungs.length - 1) * 100).toFixed(1)}%)`
       mark(world)
