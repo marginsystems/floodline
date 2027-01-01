@@ -4,8 +4,9 @@ import { arrange, finish, seek, type Director } from './debug.ts'
 import { createButton } from './input.ts'
 import { createClock } from './loop.ts'
 import { pilot } from './sim/pilot.ts'
+import { score } from './sim/score.ts'
 import type { Cast, SimEvent, World } from './sim/types.ts'
-import { createWorld, retry, score, STEP, step } from './sim/world.ts'
+import { createWorld, retry, STEP, step } from './sim/world.ts'
 import { record } from './tape.ts'
 import { createHud, find } from './view/hud.ts'
 import type { Report } from './view/optics.ts'
@@ -61,6 +62,7 @@ async function boot(): Promise<void> {
   const stage = await createStage(canvas, (share) => hud.loading(share), params.has('sprites'))
   let tape: Awaited<ReturnType<typeof record>> | null = null
   stage.onDrip((x, z) => (tape?.sound ?? sound).drip(x, z))
+  stage.onStorm((near) => (tape?.sound ?? sound).thunder(near))
   let held = false
   let stepped = false
   let paused = false
@@ -126,7 +128,7 @@ async function boot(): Promise<void> {
       event.preventDefault()
       window.focus()
       sound.unlock()
-      if (world.phase === 'open' || world.phase === 'exiting') button.tap()
+      if (world.phase === 'open' || world.phase === 'opening' || world.phase === 'exiting') button.tap()
     })
   window.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return

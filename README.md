@@ -17,9 +17,9 @@ A one-button horror game in the browser. A storm has flooded Marrow House and yo
 | P or Esc | Pause |
 | M | Sound on or off |
 
-Twelve residents are waiting, and each one walks in their own way. The others only look like people. Watch for a body that changes shape, a neck that bends too far, limbs that stretch, eyes that burn in the dark, and reflections in the water that do not match. When a resident comes running, something is behind them. On the ground floor everyone you saved walks out into the morning.
+Twelve residents are waiting, and each one walks in their own way. The others only look like people. Watch for a body that changes shape, a neck that bends too far, limbs that stretch, eyes that burn in the dark, and reflections in the water that do not match. Some visitors stop halfway and look back, and not all of them are people. When a resident comes running, something is behind them, and when the power fails it may come alone. On the ground floor everyone you saved walks out into the morning.
 
-Each resident saved is worth 100 points and each thing kept out 50. Reaching the ground floor adds 500, and saving everyone adds 500 more. Every retry costs 300. Contains a jumpscare and flashing lights.
+Each resident saved is worth 100 points and each thing kept out 50. Right calls on floors in a row add a streak bonus of up to 40 a floor. Reaching the ground floor adds 500, and saving everyone adds 500 more. Every retry costs 300. The end screen gives your shift a rank from E to S. Contains a jumpscare and flashing lights.
 
 ## Run
 

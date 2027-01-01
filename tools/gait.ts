@@ -20,9 +20,8 @@ try {
         if (!hook) throw Error('no hook')
         const tell = c === 'stalker' ? 'stalker' : 'none'
         hook.angle(null)
-        hook.stage({ tell, z: run ? -7 : -5.5, cast: c, mood: 'calm', running: run })
+        hook.stage({ tell, z: run ? -7 : -5.5, cast: c, mood: 'calm', running: run, alone: c === 'stalker' })
         const world = hook.world()
-        if (c === 'stalker') world.visitors = world.visitors.filter((v) => v.cast === 'stalker')
         const v = world.visitors[0]
         const cycle = world.gaits[c][v.gait].cycle
         const span = cycle / v.speed

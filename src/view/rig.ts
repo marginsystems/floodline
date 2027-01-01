@@ -32,6 +32,8 @@ interface Warp {
   swell: number
   lookYaw: number
   lookPitch: number
+  chest: number
+  lean: number
   fear: number
   scream: number
   blink: number
@@ -117,6 +119,8 @@ export function stillWarp(): Warp {
     twitch: 0,
     lookYaw: 0,
     lookPitch: 0,
+    chest: 0,
+    lean: 0,
     fear: 0,
     scream: 0,
     blink: 0,
@@ -258,6 +262,15 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
         if (hips) hips.node.position.y *= 1 + warp.stretch * 0.45
       }
       root.updateMatrixWorld(true)
+      if (warp.lean) {
+        rotate('Spine', X, warp.lean * 0.5)
+        rotate('Spine1', X, warp.lean * 0.5)
+        rotate('Neck', X, -warp.lean * 0.7)
+      }
+      if (warp.chest) {
+        rotate('Spine1', Y, warp.chest * 0.45)
+        rotate('Spine2', Y, warp.chest * 0.55)
+      }
       if (warp.lookYaw || warp.lookPitch) {
         rotate('Neck', Y, warp.lookYaw * 0.4)
         rotate('Head', Y, warp.lookYaw * 0.6)

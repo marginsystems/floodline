@@ -10,11 +10,11 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `npm run check` | types, lint, file rules, unused code, copied code, format, tests, build and its size. It passes before every pull request, and CI runs the same command |
 | `npm run format` | puts every file in shape |
 | `node --test test/world.test.ts` | one test file |
-| `npm run build && node tools/capture.ts shots [flow,cast,moods,tells,layers,end,phone,quick] [1280x720]` | muted screenshots of the built game. `bash tools/browser-setup.sh` installs the browser on Linux |
+| `npm run build && node tools/capture.ts shots [flow,cast,moods,tells,layers,polish,end,phone,quick] [1280x720]` | muted screenshots of the built game. `bash tools/browser-setup.sh` installs the browser on Linux |
 | `node tools/ride.ts` | plays a whole ride of the built game and captures every floor |
 | `node tools/gait.ts shots/gait [all\|clerk,nurse] [walk\|run]` | frame strips of each walk and the drift of planted feet |
 | `node tools/shimmer.ts` | measures flicker between frames and writes a heat map |
-| `node tools/film.ts` | renders the trailer in `tools/script.ts` with sound (needs ffmpeg) |
+| `node tools/film.ts` | films the gameplay in `tools/script.ts` with the overlay and sound (needs ffmpeg) |
 | `npm run build && npm run play` | plays the built game with real input inside a sandboxed frame. `npm run play -- <address>` does the same on a hosted copy |
 | `bash tools/people/run.sh` | rebuilds the characters and their motion, see `docs/people.md` |
 | `node tools/cut-cast.ts` | cuts the old sprite sheets in `art/` into `public/cast/` (needs ffmpeg) |
@@ -24,11 +24,12 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 
 | Folder | What lives there |
 | --- | --- |
-| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `pilot.ts` plays by itself. No Three.js, no DOM, no clock, no `Math.random` |
+| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `pilot.ts` plays by itself, `score.ts` counts points and ranks. No Three.js, no DOM, no clock, no `Math.random` |
 | `src/view` | scene, light, water, characters and the overlay. It reads the simulation and never changes it |
 | `src/view/stage.ts`, `camera.ts`, `moods.ts` | what happens on screen for each event, the camera and the look of each floor |
 | `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
 | `src/view/optics.ts`, `post.ts`, `shadows.ts` | render targets, anti-aliasing, grade and live shadows |
+| `src/view/hud.ts`, `lines.ts` | the overlay and what visitors say |
 | `src/input.ts`, `src/loop.ts`, `src/audio.ts`, `src/main.ts` | the one button, the clock, sound, and what ties the parts together |
 | `src/arcade.ts` | sends scores to the Open Web Arcade leaderboard |
 | `src/debug.ts` | staging helpers behind `?debug`, used by `tools/capture.ts` |

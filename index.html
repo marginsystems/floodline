@@ -12,9 +12,12 @@
     <div id="hud">
       <div class="readout"><span class="label">Floor</span><span id="floor">19</span></div>
       <div class="readout"><span class="label">Saved</span><span id="saved">0</span></div>
+      <div class="readout"><span class="label">Score</span><span id="points">0</span></div>
     </div>
     <div id="descent" aria-hidden="true"></div>
+    <div id="awards" aria-live="polite"></div>
     <p id="hint" role="status"></p>
+    <div id="voice" aria-live="polite"></div>
     <button id="close" type="button">Close doors <kbd>Space</kbd></button>
     <button id="mute" type="button" aria-label="Sound">Sound on</button>
     <section id="paused">
@@ -30,6 +33,7 @@
         <li><b>Press</b> to shut the doors on anything wrong.</li>
         <li>Watch how they walk, their shape, their eyes, and the water at their feet.</li>
       </ul>
+      <div id="rank"></div>
       <dl id="tally"></dl>
       <div id="faces"></div>
       <div class="actions">

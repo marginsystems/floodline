@@ -51,7 +51,7 @@ try {
     for (const cast of PEOPLE) await pose(page, `cast-${cast}`, { tell: 'none', z: -2.6, cast, mood: 'calm' }, 200)
   }
   if (wants('moods')) {
-    const moods: Mood[] = ['calm', 'cold', 'alarm', 'dark']
+    const moods: Mood[] = ['calm', 'cold', 'alarm', 'dark', 'blackout']
     for (const mood of moods) await pose(page, `mood-${mood}`, { tell: 'none', z: -4, cast: 'lady', mood }, 300)
   }
   if (wants('tells')) {
@@ -82,6 +82,53 @@ try {
       await page.evaluate((l) => window.floodline?.toggle(l, true), layer)
     }
   }
+  if (wants('polish')) {
+    await stage(page, { tell: 'twist', z: -3, cast: 'clerk', mood: 'calm', stop: 1 })
+    await page.evaluate(() => {
+      const hook = window.floodline
+      if (!hook) return
+      hook.world().streak = 3
+      hook.press()
+      hook.advance(0.5)
+    })
+    await shot(page, 'awards', 700)
+    await page.evaluate(() => window.floodline?.skip(2))
+    await page.evaluate(() => {
+      const hook = window.floodline
+      if (!hook) return
+      for (let i = 0; i < 200 && !((hook.world().visitors[0]?.paused ?? 0) > 0.5); i++) hook.advance(0.05)
+    })
+    await shot(page, 'hesitate', 700)
+    await stage(page, { tell: 'stalker', z: -9.5, stop: 17 })
+    await page.evaluate(() => {
+      const hook = window.floodline
+      if (!hook) return
+      for (let i = 0; i < 200 && (hook.world().visitors[0]?.z ?? 0) < -5; i++) hook.advance(0.05)
+    })
+    await shot(page, 'glance', 700)
+    await advance(page, 1)
+    await shot(page, 'chase-near', 300)
+    await stage(page, { tell: 'stalker', z: -6, alone: true, running: true, mood: 'blackout' })
+    await shot(page, 'ambush', 300)
+    await page.evaluate(() => window.floodline?.strike())
+    await advance(page, 0.2)
+    await shot(page, 'ambush-flash', 300)
+    await pose(page, 'blackout', { tell: 'none', z: -4, cast: 'clerk', mood: 'blackout' }, 300)
+    await stage(page, { tell: 'none', z: -4, cast: 'guard', mood: 'calm' })
+    await page.evaluate(() =>
+      window.floodline?.angle({
+        from: [0.7, 0.7, 1.4],
+        to: [0.7, 0.7, 1.4],
+        look: [0, 0.1, 0],
+        fov: 45,
+        seconds: 1,
+        follow: 'ride',
+      }),
+    )
+    await advance(page, 0.1)
+    await shot(page, 'feet', 200)
+    await page.evaluate(() => window.floodline?.angle(null))
+  }
   if (wants('end')) {
     await page.evaluate(() => window.floodline?.finish(9))
     await advance(page, 3.2)
@@ -99,6 +146,7 @@ try {
     const phone = await kit.open(390, 844, query)
     await shot(phone, 'phone-title')
     await pose(phone, 'phone-play', { tell: 'twist', z: -3.2, mood: 'calm' })
+    await pose(phone, 'phone-saved', { tell: 'none', z: -0.2, cast: 'nurse', mood: 'calm' })
     await phone.evaluate(() => window.floodline?.finish(9))
     await advance(phone, 16)
     await shot(phone, 'phone-end', 3000)

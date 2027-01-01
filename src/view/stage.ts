@@ -30,6 +30,7 @@ interface Stage {
   report(): Report
   toggle(layer: Layer, on: boolean): void
   onDrip(listener: (x: number, z: number) => void): void
+  onStorm(listener: (near: number) => void): void
   direct(angle: Angle | null): void
   strike(): void
   feet(): number[]
@@ -120,6 +121,15 @@ export async function createStage(
   let curtain = 1.6
   let dawn = 0
   let dripListener: (x: number, z: number) => void = () => undefined
+  let stormListener: (near: number) => void = () => undefined
+  let stormNear = 0.5
+  let hush = 0.35
+  const strike = (near: number, wait: number): void => {
+    storm = light.time.value
+    stormNear = near
+    nextStorm = storm + wait
+    stormListener(near)
+  }
   const landed = hall.air.drips.map(() => 0)
   const spot = new Vector3()
   const keyGoal = new Vector3(0, 2.6, -4)
@@ -177,7 +187,10 @@ export async function createStage(
     feet: () => actors.feet(),
     direct: (angle) => director.direct(angle),
     strike() {
-      storm = light.time.value
+      strike(1, 12)
+    },
+    onStorm(listener) {
+      stormListener = listener
     },
     resize,
     report: () => optics.report(),
@@ -212,6 +225,8 @@ export async function createStage(
           hall.floor.flood.value = -0.06 + depth * 0.25
           surfaces.damp.value = 0.4 + depth * 0.6
           director.jolt(0.2)
+          if (mood === 'blackout' || mood === 'dark' || world.index === world.stops.length - 1)
+            nextStorm = Math.min(nextStorm, light.time.value + 1.1)
           break
         }
         case 'step': {
@@ -224,6 +239,7 @@ export async function createStage(
         }
         case 'reveal':
           stutter = event.visitor.tell === 'mirror' || event.visitor.tell === 'hollow' ? 0 : 0.45
+          if (mood === 'blackout' && light.time.value - storm > 0.5) strike(1, 3)
           break
         case 'close':
           pressed = 1
@@ -287,13 +303,17 @@ export async function createStage(
       const sputter = !out && phase !== 'title' && hash(t * 0.5, 4) > 0.85 ? flicker(t, 14) * 0.6 + 0.4 : 1
       const pulse = mood === 'alarm' && here === hall ? 0.7 + 0.3 * Math.sin(t * 6) : 1
       const [a, b, c, d] = look.lamps
-      light.lamps.value.set(a * level * pulse, b * level * pulse, c * level * pulse * sputter, d * level)
+      hush = approach(hush, phase === 'title' ? 0.35 : 1, 2, dt)
+      light.lamps.value.set(a * level * pulse, b * level * pulse, c * level * pulse * sputter * hush, d * level * hush)
 
+      const blackout = mood === 'blackout' && here === hall && !out
       if (t > nextStorm) {
-        storm = t
-        nextStorm = t + 8 + Math.random() * 10
+        if (out || here === lobby) nextStorm = t + 8
+        else if (blackout) strike(0.8 + Math.random() * 0.2, 2.2 + Math.random() * 1.5)
+        else strike(0.3 + Math.random() * 0.7, 8 + Math.random() * 10)
       }
-      light.flash.value = out || here === lobby ? 0 : lightning(t - storm) * 1.2
+      const bolt = lightning(t - storm) * (blackout ? 1.8 : 0.9 + stormNear * 0.5)
+      light.flash.value = out || here === lobby ? 0 : bolt
 
       const caught = phase === 'caught' || phase === 'dead'
       light.baseGain.value = approach(light.baseGain.value, out && here === hall ? 3 : look.base, 3, dt)
@@ -302,7 +322,8 @@ export async function createStage(
       if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
       if (caught) cabinLevel = hash(t * 20) > 0.5 ? 1.2 : 0.25
       light.cabinGain.value = cabinLevel
-      light.beam.value = live * (caught ? 0 : out ? 0.3 : 0.6 * (0.3 + 0.7 * power))
+      const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * power)
+      light.beam.value = live * (caught ? 0 : out ? 0.3 : beam)
 
       const threat = world.visitors.some(
         (v) => v.state === 'walking' && isMonster(v) && v.shown > 0 && v.tell !== 'mirror' && v.tell !== 'hollow',
@@ -310,7 +331,7 @@ export async function createStage(
       dread = approach(dread, caught ? 1 : threat ? 0.55 : 0, threat || caught ? 6 : 2, dt)
       rattle = rattle < 0.01 ? 0 : approach(rattle, 0, 2.2, dt)
       pressed = approach(pressed, 0, 8, dt)
-      ready = approach(ready, phase === 'open' ? 1 : 0, 8, dt)
+      ready = approach(ready, phase === 'open' || phase === 'opening' ? 1 : 0, 8, dt)
 
       if (here === hall)
         hall.air.drips.forEach((drip, i) => {
@@ -321,7 +342,8 @@ export async function createStage(
           }
         })
 
-      actors.place(world, blend, dt, camera, Math.min(1, power * 1.5))
+      const seen = blackout ? Math.min(1, 0.55 + light.flash.value) : 1
+      actors.place(world, blend, dt, camera, Math.min(1, power * 1.5) * seen)
       director.update(world, actors.lead, dread, t, dt)
       fit()
 
@@ -335,7 +357,7 @@ export async function createStage(
       }
       if (light.key.value < 0.02) light.keyAt.value.copy(keyGoal)
       else light.keyAt.value.lerp(keyGoal, 1 - Math.exp(-8 * dt))
-      const keyWanted = caught ? 0 : out ? live * 0.8 : subject ? live * power : 0
+      const keyWanted = caught ? 0 : out ? live * 0.8 : subject ? live * power * (blackout ? 0.35 : 1) : 0
       light.key.value = approach(light.key.value, keyWanted, 6, dt)
       if (light.key.value < 0.005) light.key.value = 0
       shadows.active = live > 0 && actors.count > 0

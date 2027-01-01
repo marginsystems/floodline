@@ -1,3 +1,4 @@
+import { currentStop } from './sim/world.ts'
 import type { Cast, SimEvent, World } from './sim/types.ts'
 
 const CLIPS = [
@@ -46,6 +47,7 @@ export interface Sound {
   handle(event: SimEvent, world: World): void
   update(world: World): void
   drip(x: number, z: number): void
+  thunder(near: number): void
 }
 
 const KEY = 'floodline.audio'
@@ -84,6 +86,26 @@ export function trimFor(samples: Float32Array): number {
   return Math.min(0.12 / rms, 2.5 / peak, 30)
 }
 
+export function thunderAfter(near: number): { delay: number; gain: number } {
+  const close = Math.min(1, Math.max(0, near))
+  return { delay: 0.25 + (1 - close) * 1.6, gain: 0.25 + close * 0.4 }
+}
+
+export function droneFor(world: World): { gain: number; cutoff: number } {
+  if (world.phase === 'title' || world.phase === 'exiting' || world.phase === 'escaped') return { gain: 0, cutoff: 120 }
+  const depth = Math.min(1, Math.max(0, world.index / Math.max(1, world.stops.length - 1)))
+  const quiet = world.phase === 'dead' ? 0.4 : 1
+  return { gain: (0.012 + depth * depth * 0.07) * quiet, cutoff: 140 + depth * 420 }
+}
+
+const DRONE: readonly [number, OscillatorType, number][] = [
+  [55, 'sawtooth', 0.5],
+  [55.6, 'sawtooth', 0.5],
+  [82.4, 'triangle', 0.6],
+  [116.5, 'sine', 0.35],
+  [164.8, 'triangle', 0.25],
+]
+
 export type Knocks = (cast: Cast) => { duration: number; hits: readonly number[] }
 
 function knocks({ duration, hits }: ReturnType<Knocks>, span: number): number[] {
@@ -116,6 +138,8 @@ export function createSound(
   const trims = new Map<Clip, number>()
   const loops = new Map<Clip, Loop>()
   let hum: GainNode | null = null
+  let drone: GainNode | null = null
+  let droneTone: BiquadFilterNode | null = null
   const pending: (() => void)[] = []
   let loading = false
 
@@ -209,6 +233,28 @@ export function createSound(
       osc.connect(filter).connect(hum)
       osc.start()
     }
+    drone = audio.createGain()
+    drone.gain.value = 0
+    droneTone = audio.createBiquadFilter()
+    droneTone.type = 'lowpass'
+    droneTone.frequency.value = 140
+    droneTone.Q.value = 2
+    droneTone.connect(drone).connect(master)
+    for (const [freq, type, share] of DRONE) {
+      const osc = audio.createOscillator()
+      const part = audio.createGain()
+      osc.type = type
+      osc.frequency.value = freq
+      part.gain.value = share
+      osc.connect(part).connect(droneTone)
+      osc.start()
+    }
+    const sway = audio.createOscillator()
+    const depth = audio.createGain()
+    sway.frequency.value = 0.13
+    depth.gain.value = 60
+    sway.connect(depth).connect(droneTone.frequency)
+    sway.start()
     loading = true
     await Promise.all(
       CLIPS.map(async (clip) => {
@@ -254,14 +300,23 @@ export function createSound(
     drip(x, z) {
       if (Math.random() < 0.35) tone(900 + Math.random() * 900 + x * 100, 0.08, 0.02 * Math.max(0.2, 1 + z / 12))
     },
+    thunder(near) {
+      play('thunder_coastal', { ...thunderAfter(near), rate: 0.9 + Math.random() * 0.15 }, true)
+    },
     update(world) {
       if (!ctx || !hall || !hum) return
+      if (drone && droneTone) {
+        const { gain, cutoff } = droneFor(world)
+        drone.gain.setTargetAtTime(gain, now(), 0.8)
+        droneTone.frequency.setTargetAtTime(cutoff, now(), 0.8)
+      }
+      const blackout = currentStop(world)?.mood === 'blackout'
       const out = world.phase === 'exiting' || world.phase === 'escaped'
       hall.frequency.setTargetAtTime(300 + world.door * 9000, now(), 0.05)
       hum.gain.setTargetAtTime(world.phase === 'travel' ? 0.12 : out ? 0 : 0.015, now(), 0.2)
       level('rain_booth_loop', out ? 0.06 : 0.15 + world.door * 0.15)
-      level('fluor_buzz_loop', out ? 0 : world.door * 0.12)
-      const near = world.visitors.some((v) => v.state === 'walking' && v.z > -6)
+      level('fluor_buzz_loop', out || blackout ? 0 : world.door * 0.12)
+      const near = blackout || world.visitors.some((v) => v.state === 'walking' && v.z > -6)
       level('heartbeat_dread', world.phase === 'open' && near ? 0.45 : 0)
     },
     handle(event) {
@@ -273,9 +328,8 @@ export function createSound(
           tone(659, 1.4, 0.12)
           tone(523, 1.8, 0.12, 0.35)
           play('shutter_open', { gain: 0.6, rate: 1.3, from: 0.95, length: 0.9 })
-          play('floodlight_clunk', { gain: 0.4, from: 0.75, delay: 1 }, true)
-          if (event.stop.mood === 'dark' || Math.random() < 0.3)
-            play('thunder_coastal', { gain: 0.35, delay: 0.5 }, true)
+          if (event.stop.mood === 'blackout') play('breaker_trip', { gain: 0.5, delay: 0.6 }, true)
+          else play('floodlight_clunk', { gain: 0.4, from: 0.75, delay: 1 }, true)
           break
         case 'step': {
           if (!buffers.has('wet_footsteps_prowl')) break
@@ -313,6 +367,10 @@ export function createSound(
           if (event.people > 0) {
             tone(220, 1.2, 0.08, 0.2, 'triangle')
             tone(208, 1.4, 0.08, 0.5, 'triangle')
+          } else if (event.bonus > 0) {
+            const lift = 1 + event.bonus / 80
+            tone(523 * lift, 0.5, 0.035, 0.15, 'triangle')
+            tone(784 * lift, 0.7, 0.035, 0.25, 'triangle')
           }
           break
         case 'pound':

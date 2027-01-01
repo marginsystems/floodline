@@ -4,7 +4,7 @@ import type { BakeInfo } from './field.ts'
 export type Uniforms = Record<string, IUniform>
 type Slot<T> = { value: T }
 
-export const CASTERS = 8
+export const CASTERS = 24
 
 export interface Light {
   uniforms: Uniforms

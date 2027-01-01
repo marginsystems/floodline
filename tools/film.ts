@@ -7,6 +7,12 @@ import { writeScore } from './score.ts'
 import { SHOTS, type Cue, type Shot } from './script.ts'
 import { STEP } from '../src/sim/world.ts'
 
+declare global {
+  interface Window {
+    reel?: { roll(ms: number): void }
+  }
+}
+
 const out = process.argv[2] ?? 'shots/film'
 const [width, height] = (process.argv[3] ?? '1920x1080').split('x').map(Number)
 const fps = Number(process.argv[4] ?? 30)
@@ -15,6 +21,7 @@ const mode = process.argv[5] ?? 'all'
 const chosen = mode === 'all' || mode === 'join' ? undefined : mode.split(',')
 const port = Number(process.argv[6] ?? 4327)
 const ffmpeg = process.env.FFMPEG ?? 'ffmpeg'
+const scale = height / 720
 mkdirSync(out, { recursive: true })
 
 function run(args: string[]): string {
@@ -28,97 +35,67 @@ const cue = (page: Page, c: Cue): Promise<void> =>
     const hook = window.floodline
     if (!hook) return
     if (c.do === 'stage') hook.stage(c.staging)
-    if (c.do === 'skip') hook.skip(c.index)
     if (c.do === 'finish') hook.finish(c.saved)
-    if (c.do === 'angle') hook.angle(c.angle)
     if (c.do === 'wait') hook.advance(c.seconds)
     if (c.do === 'press') hook.press()
     if (c.do === 'strike') hook.strike()
     if (c.do === 'auto') hook.auto(c.on)
   }, c)
 
-async function prepare(page: Page, shot: Shot): Promise<void> {
-  await page.evaluate((s) => {
-    const layer = document.createElement('canvas')
-    layer.width = innerWidth
-    layer.height = innerHeight
-    layer.id = 'film'
-    document.getElementById('film')?.remove()
-    layer.style.display = 'none'
+const takeOver = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const ages = new WeakMap<Animation, number>()
+    window.reel = {
+      roll(ms) {
+        for (const motion of document.getAnimations()) {
+          const age = (ages.get(motion) ?? -ms) + ms
+          ages.set(motion, age)
+          motion.pause()
+          motion.currentTime = age
+        }
+      },
+    }
+    const style = document.createElement('style')
+    style.textContent = `#mute,#hint{display:none}
+#reel{position:fixed;inset:0;z-index:9;pointer-events:none;display:grid;place-items:center;text-align:center}
+#reel p{position:absolute;top:34px;margin:0;padding:8px 26px 12px;border-radius:4px;background:rgba(6,6,6,.6);font:italic 44px/1.2 Georgia,'DejaVu Serif',serif;color:#f3ecdc;text-shadow:0 2px 10px #000}
+#reel i{position:absolute;inset:0;background:#000}`
+    const layer = document.createElement('section')
+    layer.id = 'reel'
+    layer.innerHTML = '<p></p><i></i>'
+    document.head.append(style)
     document.body.append(layer)
-    document.body.dataset.film = JSON.stringify(s)
-  }, shot)
-}
+  })
 
-const grab = (page: Page, t: number, seconds: number): Promise<string> =>
-  page.evaluate(
-    ([t, step]) => {
+const grab = async (page: Page, shot: Shot, t: number, seconds: number): Promise<Buffer> => {
+  await page.evaluate(
+    ([shot, t, step]) => {
       const hook = window.floodline
-      const game = document.getElementById('game')
-      const layer = document.getElementById('film')
-      if (!hook || !(game instanceof HTMLCanvasElement) || !(layer instanceof HTMLCanvasElement)) throw Error('no film')
-      const shot = JSON.parse(document.body.dataset.film ?? '{}') as Shot
-      const ctx = layer.getContext('2d')
-      if (!ctx) throw Error('no canvas')
+      const layer = document.getElementById('reel')
+      if (!hook || !layer || !window.reel) throw Error('no film')
       hook.frame(step)
-      const { width: w, height: h } = layer
-      ctx.globalAlpha = 1
-      ctx.drawImage(game, 0, 0, w, h)
+      window.reel.roll(step * 1000)
       const ease = (x: number): number => {
         const k = Math.min(1, Math.max(0, x))
         return k * k * (3 - 2 * k)
       }
-      const u = h / 1080
-      if (shot.caption) {
-        const [from, to] = shot.caption.at
-        const a = ease((t - from) / 0.4) * (1 - ease((t - to + 0.4) / 0.4))
-        if (a > 0) {
-          const shade = ctx.createLinearGradient(0, h * 0.7, 0, h)
-          shade.addColorStop(0, 'rgba(0,0,0,0)')
-          shade.addColorStop(1, 'rgba(0,0,0,.7)')
-          ctx.globalAlpha = a
-          ctx.fillStyle = shade
-          ctx.fillRect(0, h * 0.7, w, h * 0.3)
-          ctx.fillStyle = '#efe8d8'
-          ctx.textAlign = 'center'
-          ctx.font = `italic ${64 * u}px Georgia, 'DejaVu Serif', serif`
-          ctx.shadowColor = '#000'
-          ctx.shadowBlur = 18 * u
-          ctx.fillText(shot.caption.text, w / 2, h - (110 - (1 - a) * 10) * u)
-          ctx.shadowBlur = 0
-        }
-      }
-      if (shot.title) {
-        const a = ease((t - shot.title) / 1.2)
-        ctx.globalAlpha = a * 0.62
-        ctx.fillStyle = '#050607'
-        ctx.fillRect(0, 0, w, h)
-        ctx.globalAlpha = a
-        ctx.textAlign = 'center'
-        ctx.fillStyle = '#efe8d8'
-        ctx.font = `${170 * u}px Georgia, 'DejaVu Serif', serif`
-        ctx.letterSpacing = `${(1 - a) * 12 * u}px`
-        ctx.fillText('Floodline', w / 2, h * 0.5)
-        ctx.letterSpacing = `${5 * u}px`
-        ctx.fillStyle = '#ffb35c'
-        ctx.font = `600 ${34 * u}px 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif`
-        ctx.globalAlpha = ease((t - shot.title - 0.8) / 0.8)
-        ctx.fillText('PLAY FREE AT FLOODLINE.OPENWEBARCADE.COM', w / 2, h * 0.5 + 90 * u)
-        ctx.letterSpacing = '0px'
-      }
-      const dark = Math.max(
-        shot.fadeIn ? 1 - ease(t / shot.fadeIn) : 0,
-        shot.fadeOut ? ease((t - shot.seconds + shot.fadeOut) / shot.fadeOut) : 0,
+      const [caption, dark] = [...layer.children].filter((e): e is HTMLElement => e instanceof HTMLElement)
+      const [from, to] = shot.caption?.at ?? [0, 0]
+      const a = shot.caption ? (from <= 0 ? 1 : ease((t - from) / 0.3)) * (1 - ease((t - to + 0.3) / 0.3)) : 0
+      caption.textContent = shot.caption?.text ?? ''
+      caption.style.opacity = String(a)
+      caption.style.transform = `translateY(${(1 - a) * -8}px)`
+      dark.style.opacity = String(
+        Math.max(
+          shot.fadeIn ? 1 - ease(t / shot.fadeIn) : 0,
+          shot.fadeOut ? ease((t - shot.seconds + shot.fadeOut) / shot.fadeOut) : 0,
+        ),
       )
-      if (dark > 0) {
-        ctx.globalAlpha = dark
-        ctx.fillStyle = '#000'
-        ctx.fillRect(0, 0, w, h)
-      }
-      return layer.toDataURL('image/jpeg', 0.95).split(',')[1]
     },
-    [t, seconds] as const,
+    [shot, t, seconds] as const,
   )
+  return page.screenshot({ type: 'jpeg', quality: 95, timeout: 120000 })
+}
 
 const kit = mode === 'join' ? null : await harness(out, port)
 const parts: string[] = []
@@ -131,10 +108,13 @@ async function film(page: Page): Promise<void> {
   for (const [i, shot] of SHOTS.entries()) {
     if (chosen && !chosen.includes(shot.name)) continue
     const began = Date.now()
-    await cue(page, { do: 'angle', angle: null })
     await cue(page, { do: 'auto', on: false })
     for (const c of shot.setup) await cue(page, c)
-    await prepare(page, shot)
+    await page.evaluate(() => {
+      window.floodline?.frame(1 / 60)
+      window.reel?.roll(0)
+      window.reel?.roll(5000)
+    })
     const count = Math.round(shot.seconds * fps)
     await page.evaluate((s) => window.floodline?.listen(s), count / fps)
     const file = nameOf(i, shot)
@@ -171,7 +151,7 @@ async function film(page: Page): Promise<void> {
         if (next) await cue(page, next.cue)
       }
       const ticks = Math.round((f + 1) / fps / STEP) - Math.round(f / fps / STEP)
-      const image = Buffer.from(await grab(page, t, ticks * STEP), 'base64')
+      const image = await grab(page, shot, t, ticks * STEP)
       if (f === Math.floor(count / 2)) writeFileSync(`${file}.jpg`, image)
       if (!encoder.stdin.write(image)) await once(encoder.stdin, 'drain')
     }
@@ -201,8 +181,9 @@ async function film(page: Page): Promise<void> {
 
 if (kit) {
   try {
-    const page = await kit.open(width, height, '&clean')
+    const page = await kit.open(Math.round(width / scale), Math.round(height / scale), '', scale)
     await page.evaluate(() => window.floodline?.toggle('grain', false))
+    await takeOver(page)
     await film(page)
   } finally {
     await kit.close()
@@ -214,7 +195,7 @@ if (chosen) process.exit(process.exitCode ?? 0)
 for (const [i, shot] of SHOTS.entries()) {
   parts.push(`${nameOf(i, shot)}.mkv`)
   if (shot.hit) hits.push(total)
-  if (shot.title !== undefined) dawn = total
+  if (shot.dawn) dawn = total
   total += Math.round(shot.seconds * fps) / fps
 }
 

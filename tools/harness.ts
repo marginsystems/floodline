@@ -21,7 +21,7 @@ export function launch(extra: string[] = []): Promise<Browser> {
 export interface Harness {
   browser: Browser
   problems: string[]
-  open(width: number, height: number, query?: string): Promise<Page>
+  open(width: number, height: number, query?: string, scale?: number): Promise<Page>
   shot(page: Page, name: string, wait?: number): Promise<Buffer>
   sheet(columns?: number): Promise<void>
   close(): Promise<void>
@@ -36,8 +36,8 @@ export async function harness(out: string, port = 4317): Promise<Harness> {
   return {
     browser,
     problems,
-    async open(width, height, query = '') {
-      const page = await browser.newPage({ viewport: { width, height } })
+    async open(width, height, query = '', scale = 1) {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
       page.setDefaultTimeout(PATIENCE)
       page.on('console', (message) => {
         if (message.type() !== 'error' && message.type() !== 'warning') return

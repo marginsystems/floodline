@@ -3,7 +3,8 @@ import test from 'node:test'
 import { pilot } from '../src/sim/pilot.ts'
 import { arrival, createRoute, evenGaits, FIRST_FLOOR, GROUND_FLOOR, isMonster, SILL_Z } from '../src/sim/route.ts'
 import type { Gaits, SimEvent, World } from '../src/sim/types.ts'
-import { createWorld, retry, score, step } from '../src/sim/world.ts'
+import { score } from '../src/sim/score.ts'
+import { createWorld, hesitating, retry, step } from '../src/sim/world.ts'
 
 const careful = (world: World): boolean => pilot(world, 1)
 
@@ -110,7 +111,8 @@ test('a full rescue scores the most and retries cost points', () => {
   const clean = createWorld(4)
   assert.equal(score(clean), 0)
   play(clean, careful)
-  assert.equal(score(clean), clean.total * 100 + clean.barred * 50 + 1000)
+  assert.ok(clean.bonus > 0)
+  assert.equal(score(clean), clean.total * 100 + clean.barred * 50 + clean.bonus + 1000)
   const empty = createWorld(4)
   play(empty, (now) => now.phase === 'open')
   assert.ok(score(empty) < score(clean))
@@ -118,7 +120,8 @@ test('a full rescue scores the most and retries cost points', () => {
   play(again, () => false)
   retry(again)
   play(again, careful)
-  assert.equal(score(again), score(clean) - 300)
+  assert.ok(again.bonus < clean.bonus)
+  assert.equal(score(again), score(clean) - 300 - (clean.bonus - again.bonus))
 })
 
 test('skipping the walk out leaves nobody coming back in', () => {
@@ -130,4 +133,70 @@ test('skipping the walk out leaves nobody coming back in', () => {
   assert.equal(world.phase, 'escaped')
   for (let i = 0; i < 600; i++) step(world, false)
   assert.ok(world.visitors.every((visitor) => visitor.state === 'leaving' || visitor.state === 'gone'))
+})
+
+function until(world: World, done: (world: World) => boolean, choose = careful): SimEvent[] {
+  const events: SimEvent[] = []
+  for (let i = 0; i < 60 * 600 && !done(world); i++) events.push(...step(world, choose(world)))
+  assert.ok(done(world), `stuck in ${world.phase} at stop ${world.index}`)
+  return events
+}
+
+test('every ride has 18 stops and ends with a chase', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const stops = createRoute(seed, uneven())
+    assert.equal(stops.length, 18)
+    const last = stops[stops.length - 1].visitors
+    assert.equal(last.length, 2)
+    assert.ok(last[0].running && !isMonster(last[0]))
+    assert.equal(last[1].tell, 'stalker')
+  }
+})
+
+test('residents and one mimic hesitate on every ride', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const plans = createRoute(seed, uneven()).flatMap((stop) => stop.visitors)
+    const stalling = plans.filter((plan) => plan.pause > 0)
+    assert.ok(stalling.some((plan) => !isMonster(plan)))
+    const mimics = stalling.filter(isMonster)
+    assert.equal(mimics.length, 1)
+    for (const plan of stalling) assert.ok(plan.pauseAt > plan.start && plan.pauseAt < SILL_Z - 1)
+    for (const plan of mimics) assert.ok(plan.pauseAt < plan.revealAt)
+    assert.ok(createRoute(seed, uneven()).some((s) => s.visitors.length === 1 && s.visitors[0].tell === 'stalker'))
+  }
+})
+
+test('a hesitating resident stands still and then walks on', () => {
+  const world = createWorld(6)
+  until(world, (now) => now.visitors.some(hesitating))
+  const visitor = world.visitors[0]
+  const at = visitor.z
+  const began = world.tick
+  until(world, () => !hesitating(visitor))
+  assert.ok(Math.abs(visitor.z - at) < 0.05)
+  assert.ok(Math.abs((world.tick - began) / 60 - visitor.pause) < 0.1)
+  until(world, () => visitor.state === 'boarding')
+  const plan = world.stops[world.index].visitors[0]
+  assert.ok(Math.abs(visitor.age + plan.delay - arrival(plan)) < 0.15)
+})
+
+test('a press while the doors open shuts them from where they are', () => {
+  const world = createWorld(6)
+  until(world, (now) => now.phase === 'opening' && now.door > 0.5)
+  const half = world.door
+  assert.ok(step(world, true).some((event) => event.type === 'close'))
+  assert.equal(world.phase, 'closing')
+  step(world, false)
+  assert.ok(world.door < half && world.door > half - 0.1)
+  const events = until(world, (now) => now.phase === 'shut')
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
+  assert.equal(world.lost.length, 1)
+})
+
+test('someone shut out before appearing is still reported', () => {
+  const world = createWorld(6)
+  until(world, (now) => now.phase === 'opening')
+  step(world, true)
+  const events = until(world, (now) => now.phase === 'shut')
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
 })

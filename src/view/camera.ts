@@ -113,7 +113,7 @@ export function createDirector(): Director {
         goal.y = 1.1
         goal.z = narrow ? 1.2 : 0.2
         goal.aimX = narrow ? 0 : -1.7
-        goal.aimY = narrow ? 0.6 : 1.25
+        goal.aimY = narrow ? 0.1 : 1.25
         goal.fov = base + 6
       } else if (phase === 'travel' && !(world.index >= world.stops.length && clock > TRAVEL_TIME / 2)) {
         goal.z = HOME.z + 0.35

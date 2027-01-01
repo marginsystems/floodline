@@ -140,7 +140,7 @@ try {
   if (local) {
     const scores = await page.evaluate(() => (window as Window & { scores?: number[] }).scores ?? [])
     say(`scores ${scores.join(', ')}`)
-    assert.deepEqual(scores, [100, 150])
+    assert.deepEqual(scores, [100, 160])
   }
   await until('body.ready')
   await page.mouse.click(width / 2, height / 2)

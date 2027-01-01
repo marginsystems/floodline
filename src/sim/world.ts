@@ -1,4 +1,5 @@
-import { createRoute, evenGaits, FIRST_FLOOR, gaitOf, GROUND_FLOOR, isMonster, SILL_Z } from './route.ts'
+import { createRoute, EASE, evenGaits, FIRST_FLOOR, gaitOf, GROUND_FLOOR, isMonster, SILL_Z } from './route.ts'
+import { boarded, streakBonus } from './score.ts'
 import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
 
 export const STEP = 1 / 60
@@ -37,6 +38,9 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     lost: [],
     barred: 0,
     retries: 0,
+    streak: 0,
+    best: 0,
+    bonus: 0,
     total,
     killer: null,
     idle: 0,
@@ -84,6 +88,7 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number): Vis
     fromX: x,
     along: 0,
     halted: false,
+    paused: 0,
   }
 }
 
@@ -124,6 +129,25 @@ function forward(world: World, visitor: Visitor, events: SimEvent[]): void {
   moveTo(world, visitor, laneAt(visitor, z), z, events)
 }
 
+export function hesitating(visitor: Visitor): boolean {
+  return visitor.state === 'walking' && visitor.paused > 0 && visitor.paused < visitor.pause
+}
+
+function hesitate(visitor: Visitor): void {
+  if (visitor.pause <= 0 || visitor.gait === 'creep') return
+  if (visitor.paused >= visitor.pause) {
+    visitor.velocity = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
+    return
+  }
+  const left = visitor.pauseAt - visitor.z
+  if (visitor.paused > 0 || left <= 0.01) {
+    visitor.velocity = 0
+    visitor.paused += STEP
+    return
+  }
+  visitor.velocity = Math.min(visitor.speed, Math.max(0.2, Math.sqrt(2 * EASE * left)))
+}
+
 function sideOf(visitor: Visitor): number {
   return visitor.lane < 0 ? -1 : 1
 }
@@ -138,7 +162,8 @@ function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void 
     visitor.velocity = Math.min(5, visitor.velocity + 12 * STEP)
   } else {
     const brake = Math.sqrt(Math.max(0, 2 * 3 * left))
-    visitor.velocity = Math.min(Math.max(visitor.velocity, 0.6), Math.max(0.35, brake))
+    const pace = visitor.paused > 0 ? Math.min(visitor.speed, visitor.velocity + EASE * STEP) : visitor.velocity
+    visitor.velocity = Math.min(Math.max(pace, 0.6), Math.max(0.35, brake))
   }
   if (left <= visitor.velocity * STEP) {
     visitor.velocity = 0
@@ -163,6 +188,7 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   }
   switch (visitor.state) {
     case 'walking': {
+      hesitate(visitor)
       forward(world, visitor, events)
       if (isMonster(visitor) && visitor.z >= visitor.revealAt) {
         if (visitor.shown === 0) events.push({ type: 'reveal', visitor })
@@ -214,13 +240,20 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   }
 }
 
-function shutOut(world: World): void {
+function shutOut(world: World, events: SimEvent[]): void {
+  const before = world.lost.length
   for (const visitor of world.visitors) {
     if (visitor.state !== 'walking' && visitor.state !== 'waiting') continue
     if (isMonster(visitor)) world.barred++
     else if (visitor.cast !== 'stalker') world.lost.push({ cast: visitor.cast, floor: world.floor })
     become(visitor, visitor.state === 'waiting' ? 'unseen' : 'barred')
   }
+  if (world.visitors.length) {
+    world.streak = world.lost.length > before ? 0 : world.streak + 1
+    world.best = Math.max(world.best, world.streak)
+    world.bonus += streakBonus(world.streak)
+  }
+  events.push({ type: 'close' })
   enter(world, 'closing')
 }
 
@@ -255,6 +288,8 @@ function reachGround(world: World, events: SimEvent[]): void {
       lane,
       revealAt: 0,
       running: false,
+      pauseAt: 0,
+      pause: 0,
     }
     return spawn(world, plan, exitX(lane, EXIT_FROM), EXIT_FROM, Math.PI)
   })
@@ -288,14 +323,17 @@ export function step(world: World, press: boolean): SimEvent[] {
       break
     }
     case 'opening':
+      if (press) {
+        shutOut(world, events)
+        break
+      }
       world.door = Math.min(1, world.clock / OPEN_TIME)
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
       if (world.door >= 1) enter(world, 'open')
       break
     case 'open': {
       if (press) {
-        events.push({ type: 'close' })
-        shutOut(world)
+        shutOut(world, events)
         break
       }
       for (const visitor of world.visitors) {
@@ -305,20 +343,18 @@ export function step(world: World, press: boolean): SimEvent[] {
       if (world.killer) break
       const busy = world.visitors.some((visitor) => visitor.state === 'waiting' || visitor.state === 'walking')
       if (!busy) world.idle += STEP
-      if (world.idle > (world.visitors.length ? LINGER : EMPTY_WAIT)) {
-        events.push({ type: 'close' })
-        shutOut(world)
-      }
+      if (world.idle > (world.visitors.length ? LINGER : EMPTY_WAIT)) shutOut(world, events)
       break
     }
     case 'closing':
-      world.door = Math.max(0, 1 - world.clock / CLOSE_TIME)
+      world.door = Math.max(0, world.door - STEP / CLOSE_TIME)
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
       if (world.door <= 0) {
-        const barred = world.visitors.filter((visitor) => visitor.state === 'barred')
-        const monsters = barred.filter(isMonster).length
+        const out = world.visitors.filter((visitor) => visitor.state === 'barred' || visitor.state === 'unseen')
+        const monsters = out.filter(isMonster).length
+        const bonus = world.visitors.length ? streakBonus(world.streak) : 0
         enter(world, 'shut')
-        events.push({ type: 'shut', monsters, people: barred.length - monsters })
+        events.push({ type: 'shut', monsters, people: out.length - monsters, bonus })
       }
       break
     case 'shut': {
@@ -362,24 +398,14 @@ export function step(world: World, press: boolean): SimEvent[] {
   return events
 }
 
-function boarded(world: World): number {
-  return world.visitors.filter((v) => v.state === 'boarding' || v.state === 'aboard').length
-}
-
 export function retry(world: World): void {
   const again = boarded(world)
   world.saved.splice(world.saved.length - again, again)
   world.retries++
+  world.streak = 0
   world.killer = null
   world.door = world.lastDoor = 0
   world.visitors = []
   world.floor = (world.stops[world.index]?.floor ?? FIRST_FLOOR) + 1
   enter(world, 'travel')
-}
-
-export function score(world: World): number {
-  const out = world.phase === 'escaped' || world.phase === 'exiting'
-  const aboard = world.killer ? world.saved.length - boarded(world) : world.saved.length
-  const bonus = out ? 500 + (world.saved.length === world.total ? 500 : 0) : 0
-  return Math.max(0, aboard * 100 + world.barred * 50 + bonus - world.retries * 300)
 }

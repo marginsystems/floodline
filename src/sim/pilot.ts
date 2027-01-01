@@ -2,7 +2,9 @@ import { isMonster, SILL_Z } from './route.ts'
 import type { Visitor, World } from './types.ts'
 
 function eta(visitor: Visitor): number {
-  return Math.max(0, -visitor.age) + (SILL_Z - visitor.z) / Math.max(0.1, visitor.velocity)
+  const wait = Math.max(0, visitor.pause - visitor.paused)
+  const speed = visitor.pause > 0 && visitor.gait !== 'creep' ? visitor.speed : visitor.velocity
+  return Math.max(0, -visitor.age) + wait + (SILL_Z - visitor.z) / Math.max(0.1, speed)
 }
 
 export function pilot(world: World, margin: number): boolean {

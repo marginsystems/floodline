@@ -3,7 +3,7 @@ export type Cast = Person | 'stalker'
 export type Tell = 'none' | 'twist' | 'neck' | 'stretch' | 'mirror' | 'hollow' | 'eyes' | 'stalker'
 export type Phase =
   'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'exiting' | 'escaped'
-export type Mood = 'calm' | 'cold' | 'alarm' | 'dark'
+export type Mood = 'calm' | 'cold' | 'alarm' | 'dark' | 'blackout'
 export type Gait = 'walk' | 'run' | 'creep'
 
 export interface Stride {
@@ -22,6 +22,8 @@ export interface Plan {
   lane: number
   revealAt: number
   running: boolean
+  pauseAt: number
+  pause: number
 }
 
 export interface Stop {
@@ -57,6 +59,7 @@ export interface Visitor extends Plan {
   fromX: number
   along: number
   halted: boolean
+  paused: number
 }
 
 export interface World {
@@ -75,6 +78,9 @@ export interface World {
   lost: Rescue[]
   barred: number
   retries: number
+  streak: number
+  best: number
+  bonus: number
   total: number
   killer: Visitor | null
   idle: number
@@ -89,7 +95,7 @@ export type SimEvent =
   | { type: 'reveal'; visitor: Visitor }
   | { type: 'board'; visitor: Visitor }
   | { type: 'close' }
-  | { type: 'shut'; monsters: number; people: number }
+  | { type: 'shut'; monsters: number; people: number; bonus: number }
   | { type: 'pound'; visitor: Visitor }
   | { type: 'knock'; visitor: Visitor }
   | { type: 'leave' }

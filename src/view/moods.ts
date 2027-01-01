@@ -53,6 +53,16 @@ export const LOOKS: Readonly<Record<Mood | 'dawn', MoodLook>> = {
     fogColor: [0.03, 0.04, 0.06],
     cabin: 0.6,
   },
+  blackout: {
+    tint: [1.3, 0.5, 0.35],
+    back: [0.8, 0.95, 1.3],
+    wall: [0.95, 0.97, 1.02],
+    lamps: [0.12, 0.05, 0.3, 0.15],
+    base: 1.5,
+    fog: 0.05,
+    fogColor: [0.03, 0.04, 0.065],
+    cabin: 0.75,
+  },
   dawn: {
     tint: [1, 1, 1],
     back: [1, 1, 1],

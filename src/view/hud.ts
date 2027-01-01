@@ -1,6 +1,8 @@
 import { FIRST_FLOOR, GROUND_FLOOR, isMonster } from '../sim/route.ts'
-import type { Person, Rescue, SimEvent, Tell, World } from '../sim/types.ts'
-import { score } from '../sim/world.ts'
+import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score.ts'
+import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
+import { STEP } from '../sim/world.ts'
+import { greeting, lineFor, speaksOnReveal, type Moment } from './lines.ts'
 
 const LESSONS: Readonly<Record<Tell, string>> = {
   none: '',
@@ -65,23 +67,84 @@ function face({ cast, floor }: Rescue, lost: boolean, order: number): HTMLElemen
   return tile
 }
 
-function count(label: string, value: number | string, kind: string, order: number): HTMLElement {
+type Roll = (seconds: number) => void
+
+function count(label: string, value: number | string, kind: string, order: number, rolls: Roll[]): HTMLElement {
   const cell = make('div', `count ${kind}`)
   cell.style.animationDelay = `${0.2 + order * 0.12}s`
   const number = make('dd', 'value', String(value))
   cell.append(make('dt', 'label', label), number)
   if (typeof value === 'number' && value > 0) {
-    const began = performance.now() + 200 + order * 120
-    const span = 700
-    const roll = (now: number): void => {
-      const k = Math.min(1, Math.max(0, (now - began) / span))
-      number.textContent = String(Math.round(value * (1 - (1 - k) ** 3)))
-      if (k < 1 && number.isConnected) requestAnimationFrame(roll)
-    }
+    const began = 0.2 + order * 0.12
     number.textContent = '0'
-    requestAnimationFrame(roll)
+    rolls.push((seconds) => {
+      const k = Math.min(1, Math.max(0, (seconds - began) / 0.7))
+      const shown = String(Math.round(value * (1 - (1 - k) ** 3)))
+      if (number.textContent !== shown) number.textContent = shown
+    })
   }
   return cell
+}
+
+const AWARD_TIME = 2.2
+const LINE_TIME = 2.4
+
+interface Passing {
+  element: HTMLElement
+  until: number
+}
+
+interface Passer {
+  add(element: HTMLElement, now: number, seconds: number): void
+  tick(now: number): void
+  clear(now: number): void
+}
+
+const FADE_TIME = 0.6
+
+function passer(host: HTMLElement, most: number): Passer {
+  let live: Passing[] = []
+  const drop = (item: Passing, now: number): void => {
+    item.until = Math.min(item.until, now)
+    item.element.classList.add('gone')
+  }
+  return {
+    add(element, now, seconds) {
+      const open = live.filter((item) => item.until > now)
+      for (const item of open.slice(0, Math.max(0, open.length - most + 1))) drop(item, now)
+      if (most > 1) {
+        for (const item of live) if (item.until <= now) item.element.remove()
+        live = open
+        for (const item of open) item.until = now + seconds
+      }
+      host.append(element)
+      live.push({ element, until: now + seconds })
+    },
+    tick(now) {
+      for (const item of live) if (now >= item.until) drop(item, now)
+      live = live.filter((item) => {
+        if (now < item.until + FADE_TIME) return true
+        item.element.remove()
+        return false
+      })
+    },
+    clear(now) {
+      for (const item of live) item.until = Math.min(item.until, now)
+    },
+  }
+}
+
+function award(points: number, label: string): HTMLElement {
+  const row = make('p', 'award')
+  row.append(make('b', '', `+${points}`), make('span', '', label))
+  return row
+}
+
+function badge(world: World): HTMLElement[] {
+  const { grade, name } = rank(world)
+  const text = make('div', 'named')
+  text.append(make('span', 'label', 'Rank'), make('span', 'title', name))
+  return [make('b', `grade grade-${grade.toLowerCase()}`, grade), text]
 }
 
 function verdict(world: World): string {
@@ -90,6 +153,13 @@ function verdict(world: World): string {
   if (n === 0) return 'You rode down alone. The building is quiet now.'
   if (n >= world.total * 0.7) return 'Most of them made it to the street. You will remember the ones who did not.'
   return 'A few walked out with you. The rest are still upstairs.'
+}
+
+function lesson(world: World): string {
+  if (!world.killer) return ''
+  if (world.killer.tell === 'stalker' && world.visitors.length === 1)
+    return 'It came alone out of the dark. Shut the doors as soon as you see it.'
+  return LESSONS[world.killer.tell]
 }
 
 export function createHud(): Hud {
@@ -103,6 +173,11 @@ export function createHud(): Hud {
   const faces = text('#faces')
   const floor = text('#floor')
   const saved = text('#saved')
+  const points = text('#points')
+  const ranked = text('#rank')
+  const awards = passer(text('#awards'), Infinity)
+  const voice = passer(text('#voice'), 1)
+  const greeted = new Set<number>()
   const hint = text('#hint')
   const descent = text('#descent')
   const go = find('#go', HTMLButtonElement)
@@ -119,6 +194,7 @@ export function createHud(): Hud {
   let swap = 0
   let pending = ''
   let marked = ''
+  let rolls: Roll[] = []
 
   const say = (line: string, seconds = 3.5, bad = false): void => {
     clearTimeout(timer)
@@ -139,13 +215,20 @@ export function createHud(): Hud {
     clearTimeout(swap)
     hint.classList.remove('shown')
   }
+  const clock = (world: World): number => world.tick * STEP
+  const speak = (world: World, visitor: Visitor, moment: Moment): void => {
+    const line = lineFor(world, visitor, moment)
+    if (!line) return
+    const row = make('p', line.wrong ? 'line wrong' : 'line')
+    if (line.who) row.append(make('span', 'label', line.who))
+    row.append(make('span', 'said', line.text))
+    voice.add(row, clock(world), LINE_TIME)
+  }
   const open = (lines: [string, string, string, string], world: World, dead: boolean): void => {
     ;[kicker.textContent, title.textContent, body.textContent, go.textContent] = lines
     rules.hidden = true
     again.hidden = !dead
-    const aboard = dead
-      ? world.saved.length - world.visitors.filter((v) => v.state === 'boarding' || v.state === 'aboard').length
-      : world.saved.length
+    const aboard = dead ? world.saved.length - boarded(world) : world.saved.length
     const kept = world.saved.slice(0, aboard)
     const cells: [string, number | string, string][] = dead
       ? [
@@ -157,10 +240,13 @@ export function createHud(): Hud {
           ['Saved', `${aboard}/${world.total}`, 'good'],
           ['Left behind', world.lost.length, 'bad'],
           ['Kept out', world.barred, ''],
+          ['Best streak', world.best, ''],
           ['Retries', world.retries, ''],
           ['Score', score(world), 'total'],
         ]
-    tally.replaceChildren(...cells.map(([label, value, kind], i) => count(label, value, kind, i)))
+    ranked.replaceChildren(...(dead ? [] : badge(world)))
+    rolls = []
+    tally.replaceChildren(...cells.map(([label, value, kind], i) => count(label, value, kind, i, rolls)))
     const all = [
       ...kept.map((rescue) => ({ rescue, lost: false })),
       ...world.lost.map((rescue) => ({ rescue, lost: true })),
@@ -222,36 +308,54 @@ export function createHud(): Hud {
     },
     handle(event, world) {
       switch (event.type) {
+        case 'start':
+          greeted.clear()
+          awards.tick(Infinity)
+          voice.tick(Infinity)
+          break
         case 'leave':
           card.classList.remove('shown')
-          if (world.index === world.stops.length - 1) say('One more floor.', 2)
+          voice.clear(clock(world) + 0.6)
+          if (world.index === world.stops.length - 1) say('One more floor.', 1.6)
           break
         case 'arrive':
           pending = event.stop.hint
-          if (pending && world.index === 0) say(pending, 4)
+          if (pending && (world.index === 0 || world.index === world.stops.length - 1)) {
+            say(pending, world.index === 0 ? 4 : 2.6)
+            pending = ''
+          }
           if (world.index === 4) say('Some of them only show the truth in the water.', 4)
           break
         case 'reveal':
           if (pending) say(pending, 2.5, true)
           pending = ''
+          if (speaksOnReveal(event.visitor)) {
+            greeted.add(event.visitor.id)
+            speak(world, event.visitor, 'unmasked')
+          }
           break
+        case 'board':
+          awards.add(award(RESCUE_POINTS, 'Saved'), clock(world), AWARD_TIME)
+          speak(world, event.visitor, 'thanks')
+          break
+        case 'close': {
+          const left = world.visitors.find((v) => v.state === 'barred' && !isMonster(v))
+          if (left) speak(world, left, 'plea')
+          break
+        }
         case 'shut':
+          if (event.monsters > 0)
+            awards.add(award(event.monsters * BARRED_POINTS, 'Kept out'), clock(world), AWARD_TIME)
+          if (event.bonus > 0) awards.add(award(event.bonus, `${world.streak} in a row`), clock(world), AWARD_TIME)
           if (event.people > 0) say(event.people > 1 ? 'You left them behind.' : 'You left someone behind.', 2.2, true)
           break
         case 'caught':
           hush()
+          awards.clear(clock(world))
+          voice.clear(clock(world))
           break
         case 'dead':
-          open(
-            [
-              `Floor ${Math.round(world.floor)}`,
-              'It got in',
-              world.killer ? LESSONS[world.killer.tell] : '',
-              'Retry this floor',
-            ],
-            world,
-            true,
-          )
+          open([`Floor ${Math.round(world.floor)}`, 'It got in', lesson(world), 'Retry this floor'], world, true)
           break
         case 'ground':
           say(world.saved.length ? 'Ground floor. Everyone out.' : 'Ground floor.', 3.5)
@@ -270,6 +374,18 @@ export function createHud(): Hud {
       const playing = world.phase !== 'title' && world.phase !== 'dead' && world.phase !== 'escaped'
       document.body.classList.toggle('playing', playing)
       document.body.classList.toggle('ready', world.phase === 'open')
+      document.body.classList.toggle('opening', world.phase === 'opening')
+      for (const visitor of world.visitors) {
+        if (greeted.has(visitor.id)) continue
+        const moment = greeting(world, visitor)
+        if (!moment) continue
+        greeted.add(visitor.id)
+        speak(world, visitor, moment)
+      }
+      if (world.phase === 'dead' || world.phase === 'escaped') for (const roll of rolls) roll(world.clock)
+      awards.tick(clock(world))
+      voice.tick(clock(world))
+      write(points, String(score(world)))
       document.body.classList.toggle('leaving', world.phase === 'exiting')
       write(floor, floorName(world.floor))
       const down = Math.min(1, Math.max(0, (FIRST_FLOOR - world.floor) / (FIRST_FLOOR - GROUND_FLOOR)))

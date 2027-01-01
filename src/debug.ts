@@ -1,5 +1,6 @@
-import { GROUND_FLOOR, isMonster } from './sim/route.ts'
-import type { Cast, Mood, Rescue, Tell, World } from './sim/types.ts'
+import { arrival, GROUND_FLOOR, isMonster, SILL_Z } from './sim/route.ts'
+import { streakBonus } from './sim/score.ts'
+import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
 import { step } from './sim/world.ts'
 
 export interface Staging {
@@ -13,6 +14,9 @@ export interface Staging {
   revealAt?: number
   closed?: boolean
   lane?: number
+  alone?: boolean
+  pause?: number
+  played?: boolean
 }
 
 export interface Angle {
@@ -47,47 +51,92 @@ export function seek(world: World, index: number): void {
   world.floor = (world.stops[index]?.floor ?? GROUND_FLOOR) + 1
 }
 
-export function arrange(world: World, { tell, cast, mood, running, stop: at, start, revealAt, lane }: Staging): void {
+const planned = new WeakMap<World, Stop[]>()
+
+function route(world: World): Stop[] {
+  const known = planned.get(world) ?? world.stops.map((stop) => ({ ...stop }))
+  planned.set(world, known)
+  return known
+}
+
+function residents(stops: Stop[]): Rescue[] {
+  return stops.flatMap((stop) =>
+    stop.visitors.flatMap((plan) =>
+      isMonster(plan) || plan.cast === 'stalker' ? [] : [{ cast: plan.cast, floor: stop.floor }],
+    ),
+  )
+}
+
+function tally(world: World, stops: Stop[]): void {
+  world.barred = stops.reduce((sum, stop) => sum + stop.visitors.filter(isMonster).length, 0)
+  const floors = stops.filter((stop) => stop.visitors.length).length
+  world.best = world.lost.length ? Math.min(world.saved.length, 6) : floors
+  world.streak = world.best
+  world.bonus = 0
+  for (let i = 1; i <= world.best; i++) world.bonus += streakBonus(i)
+}
+
+export function arrange(
+  world: World,
+  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played }: Staging,
+): void {
   const index =
     at ??
     Math.max(
       0,
-      world.stops.findIndex((stop) => stop.visitors.some((plan) => plan.tell === tell)),
+      world.stops.findIndex(
+        (stop) =>
+          stop.visitors.some((plan) => plan.tell === tell) &&
+          (tell !== 'stalker' || (stop.visitors.length === 1) === (alone ?? false)),
+      ),
     )
   const stop = world.stops[index]
   const plan = stop.visitors.find((item) => item.tell === tell) ?? stop.visitors[0]
+  const before = route(world).slice(0, index)
+  if (played) {
+    world.saved = residents(before)
+    world.lost = []
+    tally(world, before)
+  }
   stop.mood = mood ?? stop.mood
   stop.hint = ''
-  if (tell === 'stalker') {
+  if (tell === 'stalker' && !alone) {
+    if (cast && stop.visitors[0]) {
+      const [lead, ...rest] = stop.visitors
+      const runner = { ...lead, cast, speed: world.gaits[cast].run.speed, start: start ?? lead.start, delay: 0 }
+      stop.visitors = [
+        runner,
+        ...rest.map((item) => ({ ...item, delay: 0, start: SILL_Z - item.speed * (arrival(runner) + 1.3) })),
+      ]
+    }
     seek(world, index)
     return
   }
-  const who = cast ?? plan.cast
+  const who = alone ? 'stalker' : (cast ?? plan.cast)
   const gait = running ? 'run' : 'walk'
+  const from = start ?? (running ? -10.5 : -8)
   stop.visitors = [
     {
       ...plan,
       cast: who,
       tell,
       speed: world.gaits[who][gait].speed * (running ? 1 : 1.1),
-      start: start ?? (running ? -10.5 : -8),
+      start: from,
       revealAt: tell === 'none' ? 0 : (revealAt ?? -4.6),
       delay: 0,
       lane: lane ?? 0.1,
       running: running ?? false,
+      pauseAt: from + 2,
+      pause: pause ?? 0,
     },
   ]
   seek(world, index)
 }
 
 export function finish(world: World, saved: number): void {
-  const everyone: Rescue[] = world.stops.flatMap((stop) =>
-    stop.visitors.flatMap((plan) =>
-      isMonster(plan) || plan.cast === 'stalker' ? [] : [{ cast: plan.cast, floor: stop.floor }],
-    ),
-  )
+  const everyone = residents(route(world))
   world.saved = everyone.slice(0, saved)
   world.lost = everyone.slice(saved)
-  world.barred = world.stops.reduce((sum, stop) => sum + stop.visitors.filter(isMonster).length, 0)
+  tally(world, route(world))
   seek(world, world.stops.length)
 }
