@@ -12,7 +12,9 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three'
-import type { Assets } from './assets.ts'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { wobble } from '../math.ts'
+import type { Place } from './assets.ts'
 import type { Vec3 } from './field.ts'
 import type { Surfaces } from './surface.ts'
 
@@ -35,7 +37,7 @@ function screen(width: number, height: number): Screen {
   if (!ctx) throw Error('No 2D canvas')
   const map = new CanvasTexture(canvas)
   map.colorSpace = SRGBColorSpace
-  map.anisotropy = 8
+  map.anisotropy = 16
   return { ctx, map }
 }
 
@@ -54,8 +56,15 @@ function notice(): CanvasTexture {
   const { ctx, map } = screen(512, 768)
   ctx.fillStyle = '#cfc6ad'
   ctx.fillRect(0, 0, 512, 768)
-  ctx.fillStyle = 'rgba(90,70,40,.18)'
-  for (let i = 0; i < 40; i++) ctx.fillRect((i * 97) % 512, (i * 211) % 768, 60 + (i % 7) * 20, 30 + (i % 5) * 40)
+  for (let i = 0; i < 14; i++) {
+    const x = (i * 197) % 512
+    const y = 300 + ((i * 211) % 468)
+    const stain = ctx.createRadialGradient(x, y, 0, x, y, 140)
+    stain.addColorStop(0, 'rgba(90,70,40,.16)')
+    stain.addColorStop(1, 'rgba(90,70,40,0)')
+    ctx.fillStyle = stain
+    ctx.fillRect(0, 0, 512, 768)
+  }
   ctx.fillStyle = '#7d1a12'
   ctx.fillRect(0, 0, 512, 110)
   ctx.fillStyle = '#efe6d0'
@@ -81,7 +90,7 @@ function notice(): CanvasTexture {
   return map
 }
 
-export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
+export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
   const group = new Group()
   const steel = surfaces.probed(assets.metal, [0, 1.3, 0.5], {
     tint: [1.1, 1.1, 1.08],
@@ -90,24 +99,36 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
     metal: 0.55,
     tiling: [0.5, 0.5],
     bump: 0.25,
-    brushed: 0.75,
+    brushed: 1,
   })
-  const dark = surfaces.probed(assets.metal, [0, 1.3, 0.5], { tint: [0.35, 0.35, 0.35], desat: 1, metal: 0.4 })
-  const brass = surfaces.probed(null, [0.85, 1.3, 0.5], { tint: [0.55, 0.4, 0.2], rough: 0.35, metal: 0.8 })
+  steel.gain = 0.5
+  const dark = surfaces.probed(assets.metal, [0, 1.3, 0.5], {
+    tint: [0.3, 0.3, 0.3],
+    desat: 1,
+    metal: 0.4,
+    rough: 0.9,
+    bump: 0.3,
+  })
+  dark.gain = 0.6
+  const brass = surfaces.probed(null, [0.85, 1.3, 0.5], { tint: [0.4, 0.29, 0.15], rough: 0.5, metal: 0.8 })
+  brass.gain = 0.6
   const plate = surfaces.probed(assets.metal, [0.85, 1.3, 0.5], {
-    tint: [0.6, 0.6, 0.6],
+    tint: [0.5, 0.5, 0.5],
     desat: 1,
     metal: 0.5,
+    rough: 0.9,
+    bump: 0.3,
     tiling: [0.4, 1],
   })
-  const glass = new MeshBasicMaterial({ color: new Color(0.02, 0.03, 0.035), transparent: true, opacity: 0.25 })
+  plate.gain = 0.6
+  const glass = new MeshBasicMaterial({ color: new Color(0.02, 0.03, 0.035), transparent: true, opacity: 0.18 })
 
   const leaves = [-1, 1].map((side) => {
     const leaf = new Group()
     const w = 0.64
     const h = 2.18
     const d = 0.04
-    const hole = { x0: 0.2, x1: 0.42, y0: 1.0, y1: 1.85 }
+    const hole = { x0: 0.17, x1: 0.45, y0: 0.95, y1: 1.9 }
     const slab = (
       x0: number,
       x1: number,
@@ -125,17 +146,24 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
       box.setAttribute('uv1', new BufferAttribute(local, 2))
       return part(leaf, box, material, [cx, cy, 0])
     }
-    slab(0, hole.x0, 0, h)
+    slab(0.024, hole.x0, 0, h)
     slab(hole.x1, w, 0, h)
     slab(hole.x0, hole.x1, 0, hole.y0)
     slab(hole.x0, hole.x1, hole.y1, h)
-    slab(0, 0.018, 0, h, dark.material, d + 0.006)
-    slab(hole.x0 - 0.02, hole.x1 + 0.02, hole.y0 - 0.02, hole.y0, dark.material, d + 0.012)
-    slab(hole.x0 - 0.02, hole.x1 + 0.02, hole.y1, hole.y1 + 0.02, dark.material, d + 0.012)
-    slab(hole.x0 - 0.02, hole.x0, hole.y0, hole.y1, dark.material, d + 0.012)
-    slab(hole.x1, hole.x1 + 0.02, hole.y0, hole.y1, dark.material, d + 0.012)
-    slab(0.03, w, 0.1, 0.32, dark.material, d + 0.006)
-    slab(hole.x0, hole.x1, hole.y0, hole.y1, glass, 0.005)
+    slab(0.002, 0.024, 0, h, dark.material, d - 0.008)
+    const f = 0.025
+    const lip = 0.006
+    slab(hole.x0 - f, hole.x1 + f, hole.y0 - f, hole.y0 + lip, dark.material, d + 0.014)
+    slab(hole.x0 - f, hole.x1 + f, hole.y1 - lip, hole.y1 + f, dark.material, d + 0.014)
+    slab(hole.x0 - f, hole.x0 + lip, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
+    slab(hole.x1 - lip, hole.x1 + f, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
+    slab(0.05, w - 0.02, 0.1, 0.32, dark.material, d + 0.008)
+    const pane = part(leaf, new PlaneGeometry(hole.x1 - hole.x0, hole.y1 - hole.y0), glass, [
+      (side * (hole.x0 + hole.x1)) / 2,
+      (hole.y0 + hole.y1) / 2,
+      0,
+    ])
+    pane.renderOrder = 4
     group.add(leaf)
     return { leaf, side }
   })
@@ -143,27 +171,27 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
   const panel = new Group()
   panel.position.set(0.875, 1.42, 0.06)
   group.add(panel)
-  part(panel, new BoxGeometry(0.34, 1.0, 0.02), plate.material, [0, 0, 0.01])
-  part(panel, new BoxGeometry(0.3, 0.2, 0.02), dark.material, [0, 0.36, 0.025])
+  part(panel, new RoundedBoxGeometry(0.34, 1.0, 0.024, 2, 0.008), plate.material, [0, 0, 0.012])
+  part(panel, new RoundedBoxGeometry(0.3, 0.2, 0.02, 2, 0.006), dark.material, [0, 0.36, 0.03])
   const display = screen(384, 256)
-  const displayMat = glowing(display.map, 1.1)
-  part(panel, new PlaneGeometry(0.27, 0.18), displayMat, [0, 0.36, 0.036])
+  const displayMat = glowing(display.map, 0.7)
+  part(panel, new PlaneGeometry(0.27, 0.18), displayMat, [0, 0.36, 0.043])
 
-  const knob = new CylinderGeometry(0.026, 0.028, 0.016, 24)
+  const knob = new CylinderGeometry(0.026, 0.028, 0.016, 32)
   knob.rotateX(Math.PI / 2)
   const lamps: MeshBasicMaterial[] = []
   for (let i = 0; i < 8; i++) {
     const x = i % 2 ? 0.065 : -0.065
     const y = 0.19 - Math.floor(i / 2) * 0.085
-    part(panel, knob, brass.material, [x, y, 0.028])
+    part(panel, knob, brass.material, [x, y, 0.03])
     const lamp = new MeshBasicMaterial({ color: new Color(0.05, 0.03, 0.01) })
-    const dot = new CylinderGeometry(0.014, 0.014, 0.004, 16)
+    const dot = new CylinderGeometry(0.014, 0.014, 0.004, 24)
     dot.rotateX(Math.PI / 2)
-    part(panel, dot, lamp, [x, y, 0.037])
+    part(panel, dot, lamp, [x, y, 0.04])
     lamps.push(lamp)
   }
 
-  part(panel, new BoxGeometry(0.3, 0.2, 0.03), dark.material, [0, -0.3, 0.03])
+  part(panel, new RoundedBoxGeometry(0.3, 0.2, 0.03, 2, 0.008), dark.material, [0, -0.3, 0.034])
   const label = screen(512, 300)
   label.ctx.fillStyle = '#b3200f'
   label.ctx.fillRect(0, 0, 512, 300)
@@ -190,9 +218,11 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
 
   const paper = notice()
   const sheet = surfaces.probed({ ...assets.metal, color: paper, normal: assets.metal.normal }, [-0.88, 1.3, 0.5], {
-    rough: 1.4,
-    bump: 0.1,
+    tint: [0.8, 0.8, 0.8],
+    rough: 1.6,
+    bump: 0,
   })
+  sheet.gain = 0.5
   const note = part(group, new PlaneGeometry(0.26, 0.39), sheet.material, [-0.88, 1.3, 0.075])
   note.rotation.z = 0.04
 
@@ -202,11 +232,11 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
     set(open, shake, pressed, ready, time) {
       const eased = open * open * (3 - 2 * open)
       for (const { leaf, side } of leaves) {
-        leaf.position.x = side * eased * 0.63 + (Math.random() - 0.5) * shake * 0.02
-        leaf.position.z = shake * 0.015 * Math.sin(time * 90 + side)
+        leaf.position.x = side * (eased * 0.63 + Math.max(0, wobble(time * 30, side + 2)) * shake * 0.012)
+        leaf.position.z = shake * 0.008 * Math.sin(time * 55 + side)
       }
       button.position.z = 0.06 - pressed * 0.022
-      const pulse = 0.3 + ready * (0.45 + 0.12 * Math.sin(time * 4)) + pressed * 1.2
+      const pulse = 0.12 + ready * (0.2 + 0.04 * Math.sin(time * 3)) + pressed * 0.8
       face.color.setScalar(pulse)
       rim.color.setRGB(0.5 * pulse, 0.05 * pulse, 0.02 * pulse)
     },
@@ -235,11 +265,9 @@ export function createCabin(assets: Assets, surfaces: Surfaces): Cabin {
       ctx.textAlign = 'center'
       ctx.fillText(`${saved}/${total} SAFE`, 192, 218)
       ctx.shadowBlur = 0
-      ctx.fillStyle = 'rgba(0,0,0,.35)'
-      for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 384, 2)
       map.needsUpdate = true
       const lit = Math.round((saved / Math.max(1, total)) * lamps.length)
-      lamps.forEach((lamp, i) => (i < lit ? lamp.color.setRGB(2.4, 1.3, 0.4) : lamp.color.setRGB(0.06, 0.035, 0.015)))
+      lamps.forEach((lamp, i) => (i < lit ? lamp.color.setRGB(1.1, 0.6, 0.2) : lamp.color.setRGB(0.03, 0.018, 0.008)))
     },
   }
 }

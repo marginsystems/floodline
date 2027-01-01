@@ -3,7 +3,10 @@ import { mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { extname, join, normalize } from 'node:path'
-import { chromium, type Frame } from 'playwright-core'
+import type { Frame } from 'playwright-core'
+import { FIRST_FLOOR } from '../src/sim/route.ts'
+import { createWorld } from '../src/sim/world.ts'
+import { launch, PATIENCE } from './harness.ts'
 
 const TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html',
@@ -26,7 +29,9 @@ const SHIM = `<script>window.OWA={score:(v)=>parent.postMessage(v,'*')}</script>
 const target = process.argv[2] ?? 'local'
 const out = process.argv[3] ?? 'shots/play'
 const [width, height] = (process.argv[4] ?? '1280x720').split('x').map(Number)
-const patience = 240000
+const patience = PATIENCE
+const { total } = createWorld(1)
+const at = (down: number): string => `#floor:text-is("${FIRST_FLOOR - down}")`
 mkdirSync(out, { recursive: true })
 
 async function serve(): Promise<Server> {
@@ -64,17 +69,7 @@ async function serve(): Promise<Server> {
 
 const local = target === 'local'
 const server = local ? await serve() : null
-const linux = process.platform === 'linux'
-const windows = process.platform === 'win32'
-const browser = await chromium.launch({
-  headless: !windows,
-  channel: windows ? 'chrome' : linux ? 'chromium' : undefined,
-  args: [
-    '--mute-audio',
-    '--autoplay-policy=no-user-gesture-required',
-    ...(linux ? ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-dev-shm-usage'] : []),
-  ],
-})
+const browser = await launch(['--autoplay-policy=no-user-gesture-required'])
 const problems: string[] = []
 const began = Date.now()
 const say = (line: string): void => console.log(`${((Date.now() - began) / 1000).toFixed(1)}s ${line}`)
@@ -118,7 +113,7 @@ try {
   await until('body.playing')
   say('started')
   await until('body.ready')
-  assert.equal(await frame.textContent('#floor'), '31')
+  assert.equal(await frame.textContent('#floor'), String(FIRST_FLOOR))
   await page.waitForTimeout(2500)
   await shot('2-floor')
 
@@ -132,15 +127,15 @@ try {
   await until('body:not(.paused)')
   say('pause works')
 
-  await until('#saved:text("1/12")')
+  await until(`#saved:text-is("1/${total}")`)
   say('first resident saved')
-  await until('#floor:text("29")')
+  await until(at(1))
   await until('body.ready')
   await until('#hint.bad.shown')
   await shot('4-monster')
   await page.keyboard.press('Space')
   await until('body:not(.ready)')
-  await until('#floor:text("28")')
+  await until(at(2))
   say('monster shut out with Space')
   if (local) {
     const scores = await page.evaluate(() => (window as Window & { scores?: number[] }).scores ?? [])

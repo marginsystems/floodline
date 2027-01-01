@@ -1,4 +1,4 @@
-import type { SimEvent, World } from './sim/types.ts'
+import type { Cast, SimEvent, World } from './sim/types.ts'
 
 const CLIPS = [
   'breach_jumpscare',
@@ -32,8 +32,14 @@ interface Loop {
   trim: number
 }
 
-interface Sound {
+interface Tape {
+  context: BaseAudioContext
+  at: number
+}
+
+export interface Sound {
   unlock(): void
+  load(): Promise<void>
   hold(on: boolean): void
   setMuted(muted: boolean): void
   muted(): boolean
@@ -54,6 +60,17 @@ function storedMute(): boolean {
 }
 
 const STEPS = [0.72, 1.0, 1.25, 1.75, 2.05, 2.2, 2.42, 2.72]
+const WEIGHT: Readonly<Record<Cast, number>> = {
+  nurse: 1.12,
+  clerk: 1,
+  elder: 0.95,
+  guard: 0.82,
+  hoodie: 1.05,
+  courier: 1.08,
+  lady: 1.25,
+  worker: 0.88,
+  stalker: 0.62,
+}
 
 export function trimFor(samples: Float32Array): number {
   let peak = 0
@@ -67,6 +84,15 @@ export function trimFor(samples: Float32Array): number {
   return Math.min(0.12 / rms, 2.5 / peak, 30)
 }
 
+export type Knocks = (cast: Cast) => { duration: number; hits: readonly number[] }
+
+function knocks({ duration, hits }: ReturnType<Knocks>, span: number): number[] {
+  const out: number[] = []
+  for (let start = 0; start < span && duration > 0.1; start += duration)
+    for (const hit of hits.length ? hits : [0.2]) if (start + hit * duration < span) out.push(start + hit * duration)
+  return out.length ? out : [0.1]
+}
+
 function remember(muted: boolean): void {
   try {
     localStorage.setItem(KEY, JSON.stringify({ muted }))
@@ -75,9 +101,15 @@ function remember(muted: boolean): void {
   }
 }
 
-export function createSound(forceMute: boolean): Sound {
-  let muted = forceMute || storedMute()
-  let ctx: AudioContext | null = null
+export function createSound(
+  forceMute: boolean,
+  beat: Knocks = () => ({ duration: 1, hits: [0, 0.4, 0.7] }),
+  tape?: Tape,
+): Sound {
+  let muted = !tape && (forceMute || storedMute())
+  let ctx: BaseAudioContext | null = null
+  let speaker: AudioContext | null = null
+  const now = (): number => tape?.at ?? ctx?.currentTime ?? 0
   let master: GainNode | null = null
   let hall: BiquadFilterNode | null = null
   const buffers = new Map<Clip, AudioBuffer>()
@@ -85,19 +117,20 @@ export function createSound(forceMute: boolean): Sound {
   const loops = new Map<Clip, Loop>()
   let hum: GainNode | null = null
   const pending: (() => void)[] = []
+  let loading = false
 
   const play = (clip: Clip, voice: Voice = {}, outside = false): void => {
     const buffer = buffers.get(clip)
     if (!ctx || !master || !hall || muted) return
     if (!buffer) {
-      pending.push(() => play(clip, voice, outside))
+      if (loading && pending.length < 8) pending.push(() => play(clip, voice, outside))
       return
     }
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.playbackRate.value = voice.rate ?? 1
     const gain = ctx.createGain()
-    const at = ctx.currentTime + (voice.delay ?? 0)
+    const at = now() + (voice.delay ?? 0)
     const level = (voice.gain ?? 1) * (trims.get(clip) ?? 1)
     gain.gain.setValueAtTime(level, at)
     if (voice.length) {
@@ -117,7 +150,7 @@ export function createSound(forceMute: boolean): Sound {
     if (!ctx || !master || muted) return
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
-    const at = ctx.currentTime + delay
+    const at = now() + delay
     osc.type = type
     osc.frequency.value = freq
     gain.gain.setValueAtTime(0, at)
@@ -143,11 +176,13 @@ export function createSound(forceMute: boolean): Sound {
 
   const level = (clip: Clip, value: number): void => {
     const found = loops.get(clip)
-    if (ctx && found) found.gain.gain.setTargetAtTime(value * found.trim, ctx.currentTime, 0.15)
+    if (ctx && found) found.gain.gain.setTargetAtTime(value * found.trim, now(), 0.15)
   }
 
   const start = async (): Promise<void> => {
-    const audio = new AudioContext()
+    if (!tape) speaker = new AudioContext()
+    const audio = tape?.context ?? speaker
+    if (!audio) return
     ctx = audio
     master = audio.createGain()
     master.gain.value = muted ? 0 : 0.8
@@ -174,14 +209,21 @@ export function createSound(forceMute: boolean): Sound {
       osc.connect(filter).connect(hum)
       osc.start()
     }
+    loading = true
     await Promise.all(
       CLIPS.map(async (clip) => {
-        const response = await fetch(`audio/${clip}.mp3`)
-        const buffer = await audio.decodeAudioData(await response.arrayBuffer())
-        buffers.set(clip, buffer)
-        trims.set(clip, trimFor(buffer.getChannelData(0)))
+        try {
+          const response = await fetch(`audio/${clip}.mp3`)
+          if (!response.ok) throw Error(`${clip} answered ${response.status}`)
+          const buffer = await audio.decodeAudioData(await response.arrayBuffer())
+          buffers.set(clip, buffer)
+          trims.set(clip, trimFor(buffer.getChannelData(0)))
+        } catch (error) {
+          console.warn('A sound did not load', error)
+        }
       }),
     )
+    loading = false
     for (const replay of pending.splice(0)) replay()
     loop('rain_booth_loop', false)
     loop('fluor_buzz_loop', true)
@@ -189,23 +231,23 @@ export function createSound(forceMute: boolean): Sound {
   }
 
   return {
+    load: start,
     unlock() {
       if (muted) return
       if (!ctx)
         start().catch((error: unknown) => {
-          ctx?.close().catch(() => undefined)
-          ctx = null
+          ctx = speaker = null
           console.warn('Sound is unavailable', error)
         })
-      else if (ctx.state !== 'running') ctx.resume().catch(() => undefined)
+      else if (speaker && speaker.state !== 'running') speaker.resume().catch(() => undefined)
     },
     hold(on) {
-      if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => undefined)
+      if (speaker) (on ? speaker.suspend() : speaker.resume()).catch(() => undefined)
     },
     setMuted(value) {
       muted = value
       remember(muted)
-      if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : 0.8, ctx.currentTime, 0.05)
+      if (ctx && master) master.gain.setTargetAtTime(muted ? 0 : 0.8, now(), 0.05)
       if (!muted) this.unlock()
     },
     muted: () => muted,
@@ -214,10 +256,11 @@ export function createSound(forceMute: boolean): Sound {
     },
     update(world) {
       if (!ctx || !hall || !hum) return
-      hall.frequency.setTargetAtTime(300 + world.door * 9000, ctx.currentTime, 0.05)
-      hum.gain.setTargetAtTime(world.phase === 'travel' ? 0.12 : 0.015, ctx.currentTime, 0.2)
-      level('rain_booth_loop', world.phase === 'escaped' ? 0.08 : 0.15 + world.door * 0.15)
-      level('fluor_buzz_loop', world.door * 0.12)
+      const out = world.phase === 'exiting' || world.phase === 'escaped'
+      hall.frequency.setTargetAtTime(300 + world.door * 9000, now(), 0.05)
+      hum.gain.setTargetAtTime(world.phase === 'travel' ? 0.12 : out ? 0 : 0.015, now(), 0.2)
+      level('rain_booth_loop', out ? 0.06 : 0.15 + world.door * 0.15)
+      level('fluor_buzz_loop', out ? 0 : world.door * 0.12)
       const near = world.visitors.some((v) => v.state === 'walking' && v.z > -6)
       level('heartbeat_dread', world.phase === 'open' && near ? 0.45 : 0)
     },
@@ -230,19 +273,20 @@ export function createSound(forceMute: boolean): Sound {
           tone(659, 1.4, 0.12)
           tone(523, 1.8, 0.12, 0.35)
           play('shutter_open', { gain: 0.6, rate: 1.3, from: 0.95, length: 0.9 })
-          play('floodlight_clunk', { gain: 0.4, from: 0.75, delay: 1.3 }, true)
+          play('floodlight_clunk', { gain: 0.4, from: 0.75, delay: 1 }, true)
           if (event.stop.mood === 'dark' || Math.random() < 0.3)
             play('thunder_coastal', { gain: 0.35, delay: 0.5 }, true)
           break
         case 'step': {
           if (!buffers.has('wet_footsteps_prowl')) break
           const v = event.visitor
-          const near = Math.max(0.08, 1 + v.z / 12)
+          const near = Math.min(1, Math.max(0.08, 1 + v.z / 12))
+          const crowd = v.state === 'leaving' ? 0.6 : 1
           play(
             'wet_footsteps_prowl',
             {
-              gain: near * (v.running ? 1.1 : 0.7),
-              rate: (v.cast === 'stalker' ? 0.6 : 0.9) + Math.random() * 0.25,
+              gain: near * crowd * (v.gait === 'run' ? 1.1 : 0.7),
+              rate: WEIGHT[v.cast] * (0.94 + Math.random() * 0.12),
               from: STEPS[Math.floor(Math.random() * STEPS.length)],
               length: 0.3,
               pan: v.x,
@@ -272,15 +316,25 @@ export function createSound(forceMute: boolean): Sound {
           }
           break
         case 'pound':
-          for (const delay of [0, 0.38, 0.7]) play('door_pound_steel', { gain: 1.2, delay, rate: 0.9 + delay * 0.3 })
+          for (const delay of knocks(beat(event.visitor.cast), 1.5))
+            play('door_pound_steel', { gain: 1.2, delay, rate: 0.85 + Math.random() * 0.2, pan: event.visitor.x })
           play('glass_scratch', { gain: 0.4, delay: 0.5 })
+          break
+        case 'knock':
+          for (const delay of knocks(beat(event.visitor.cast), 1.3))
+            play('door_pound_steel', { gain: 0.45, delay, rate: 1.5 + Math.random() * 0.2, pan: event.visitor.x }, true)
           break
         case 'caught':
           play('breach_jumpscare', { gain: 1.6 })
           break
+        case 'ground':
+          tone(659, 1.4, 0.1)
+          tone(784, 2, 0.1, 0.35)
+          play('shutter_open', { gain: 0.5, rate: 0.9, from: 0.95, length: 1.6 })
+          ;[196, 262, 330, 392].forEach((f, i) => tone(f, 5, 0.05, 0.8 + i * 0.5, 'triangle'))
+          break
         case 'escaped':
-          ;[262, 330, 392, 523].forEach((f, i) => tone(f, 3, 0.07, i * 0.25, 'triangle'))
-          play('shutter_open', { gain: 0.6, rate: 0.8, from: 0.95 })
+          ;[262, 330, 392, 523].forEach((f, i) => tone(f, 3, 0.06, i * 0.25, 'triangle'))
           break
         default:
           break

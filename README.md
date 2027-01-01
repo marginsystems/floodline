@@ -4,7 +4,7 @@
 
 [![Listed on Open Web Arcade](https://openwebarcade.com/badge.svg)](https://openwebarcade.com/games/floodline)
 
-A one-button horror game in the browser. A storm has flooded Marrow House and you work the last elevator, riding down from floor 31. On each floor the doors open and someone walks out of the dark. Wait, and they step inside. Press, and the doors shut in their face.
+A one-button horror game in the browser. A storm has flooded Marrow House and you work the last elevator, riding down from floor 19, one floor at a time. On each floor the doors open and someone walks out of the dark. Wait, and they step inside. Press, and the doors shut in their face.
 
 ![A resident walking toward the elevator](docs/cover.jpg)
 
@@ -17,7 +17,7 @@ A one-button horror game in the browser. A storm has flooded Marrow House and yo
 | P or Esc | Pause |
 | M | Sound on or off |
 
-Twelve residents are waiting. The others only look like people. Watch for a body that changes shape, a neck that bends too far, limbs that stretch, eyes that burn in the dark, and reflections in the water that do not match. When a resident comes running, something is behind them.
+Twelve residents are waiting, and each one walks in their own way. The others only look like people. Watch for a body that changes shape, a neck that bends too far, limbs that stretch, eyes that burn in the dark, and reflections in the water that do not match. When a resident comes running, something is behind them. On the ground floor everyone you saved walks out into the morning.
 
 Each resident saved is worth 100 points and each thing kept out 50. Reaching the ground floor adds 500, and saving everyone adds 500 more. Every retry costs 300. Contains a jumpscare and flashing lights.
 
@@ -32,6 +32,6 @@ npm run dev
 
 ## Inside
 
-The cabin and corridor are modelled in code and lit in Blender Cycles. Two light groups are baked separately so the corridor lamps can flicker, and a grid of 1,020 six-sided light probes lights the characters as they walk. Puddles carry a live planar reflection with ripples. See [docs/notes.md](docs/notes.md), [docs/bake.md](docs/bake.md) and [ASSETS.md](ASSETS.md).
+The cabin, corridor and lobby are modelled in code and lit in Blender Cycles. Two light groups are baked separately so the corridor lamps can flicker, and a grid of six-sided light probes lights the characters as they walk. The characters come from Microsoft Rocketbox and move with motion capture from Rocketbox and 100STYLE. Puddles carry a live planar reflection with ripples, and characters cast live shadows. See [docs/notes.md](docs/notes.md), [docs/people.md](docs/people.md), [docs/bake.md](docs/bake.md) and [ASSETS.md](ASSETS.md).
 
 The code is under the [MIT license](LICENSE). Assets keep the terms in [ASSETS.md](ASSETS.md).

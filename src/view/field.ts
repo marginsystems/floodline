@@ -6,6 +6,12 @@ export interface Grid {
   counts: Vec3
 }
 
+interface Sky {
+  file: string
+  yaw: number
+  intensity: number
+}
+
 export interface BakeInfo {
   range: { base: number; hall: number }
   power: number
@@ -17,6 +23,8 @@ export interface BakeInfo {
   resolution: number
   triangles: number
   hash: string
+  sky: Sky | null
+  exit: number
 }
 
 type Cube = Float32Array
@@ -58,6 +66,11 @@ function record(value: unknown, name: string): Record<string, unknown> {
   return value
 }
 
+function readSky(value: unknown): Sky | null {
+  if (!isRecord(value) || typeof value.file !== 'string') return null
+  return { file: value.file, yaw: num(value.yaw, 'sky.yaw'), intensity: num(value.intensity, 'sky.intensity') }
+}
+
 export function readBakeInfo(value: unknown): BakeInfo {
   const info = record(value, 'root')
   const range = record(info.range, 'range')
@@ -79,6 +92,8 @@ export function readBakeInfo(value: unknown): BakeInfo {
     resolution: num(info.resolution, 'resolution'),
     triangles: num(info.triangles, 'triangles'),
     hash: typeof info.hash === 'string' ? info.hash : '',
+    sky: readSky(info.sky),
+    exit: typeof info.exit === 'number' ? info.exit : -15,
   }
 }
 

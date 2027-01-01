@@ -5,7 +5,6 @@ import {
   Mesh,
   OrthographicCamera,
   PerspectiveCamera,
-  Plane,
   PlaneGeometry,
   Scene,
   ShaderMaterial,
@@ -15,13 +14,15 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
   type IUniform,
-  type Object3D,
   type Texture,
 } from 'three'
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import type { Light, Uniforms } from './light.ts'
+import { DOWN, FINISH, GRADE, SCREEN, SHAFTS, UP } from './post.ts'
 
 export const MAIN_ONLY = 1
 export const MIRROR_ONLY = 2
+export const FLOOR_ONLY = 4
 
 interface Lens {
   exposure: number
@@ -30,6 +31,14 @@ interface Lens {
   fade: number
   hurt: number
   dawn: number
+  bloom: number
+  pull: number
+  grain: number
+  smooth: boolean
+  centre: Vector2
+  source: Vector2
+  rays: number
+  beyond: number
 }
 
 export interface Report {
@@ -41,87 +50,22 @@ export interface Report {
   renderer: string
 }
 
+export interface Mirrors {
+  sharp: Texture
+  soft: Texture
+  wide: Texture
+  size: Vector2
+}
+
 interface Optics {
-  reflection: WebGLRenderTarget
+  renderer: WebGLRenderer
+  mirrors: Mirrors
   anisotropy: number
   lens: Lens
-  draw(scene: Scene, camera: PerspectiveCamera, hidden: Object3D): void
+  draw(scene: Scene, camera: PerspectiveCamera, before: (renderer: WebGLRenderer) => void): void
   resize(camera: PerspectiveCamera): void
   report(): Report
 }
-
-const SCREEN = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`
-
-const BRIGHT = `
-varying vec2 vUv; uniform sampler2D source; uniform vec2 texel; uniform float threshold;
-void main(){
-  vec3 c = vec3(0.);
-  for (int i = 0; i < 4; i++) {
-    vec2 o = vec2(i == 0 || i == 3 ? -1. : 1., i < 2 ? -1. : 1.) * texel;
-    c += clamp(texture2D(source, vUv + o).rgb, 0., 16.);
-  }
-  c *= .25;
-  float l = max(c.r, max(c.g, c.b));
-  gl_FragColor = vec4(c * max(l - threshold, 0.) / max(l, 1e-4), 1.);
-}`
-
-const BLUR = `
-varying vec2 vUv; uniform sampler2D source; uniform vec2 texel;
-void main(){
-  vec3 c = texture2D(source, vUv).rgb * .227;
-  c += (texture2D(source, vUv + texel * 1.385).rgb + texture2D(source, vUv - texel * 1.385).rgb) * .316;
-  c += (texture2D(source, vUv + texel * 3.231).rgb + texture2D(source, vUv - texel * 3.231).rgb) * .0703;
-  gl_FragColor = vec4(c, 1.);
-}`
-
-const GRADE = `
-varying vec2 vUv;
-uniform sampler2D frame, depth, glowA, glowB;
-uniform vec2 pixel, clip;
-uniform float exposure, focus, dread, fade, hurt, dawn, time;
-
-vec3 aces(vec3 c){
-  c *= exposure / .6;
-  c = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777) * c;
-  c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
-  return clamp(mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602) * c, 0., 1.);
-}
-float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float dist(vec2 uv){ float z = texture2D(depth, uv).x; return clip.x * clip.y / mix(clip.y, clip.x, z); }
-
-void main(){
-  vec2 p = vUv - .5;
-  float r = dot(p, p);
-  vec2 q = .5 + p * (.975 + .05 * r);
-  q.x += max(dread - .6, 0.) * .01 * sin(q.y * 40. + time * 30.) * step(.8, hash(vec2(floor(q.y * 30.), floor(time * 12.))));
-  float d = dist(q);
-  float blur = smoothstep(focus * 1.8, focus * 5., d) * 1.6 + (1. - smoothstep(.35, .9, d)) * 2. + max(dread - .6, 0.) * 3.;
-  blur *= pixel.y * 1080.;
-  vec2 split = p * r * (.008 + dread * .02 + hurt * .06);
-  vec3 c = vec3(texture2D(frame, q + split).r, texture2D(frame, q).g, texture2D(frame, q - split).b);
-  if (blur > .3) {
-    vec3 sum = c;
-    for (int i = 0; i < 8; i++) {
-      float f = float(i) + .5;
-      vec2 o = vec2(cos(f * 2.4), sin(f * 2.4)) * sqrt(f / 8.) * blur / 1080. * vec2(pixel.x / pixel.y, 1.);
-      sum += texture2D(frame, q + o).rgb;
-    }
-    c = sum / 9.;
-  }
-  c += texture2D(glowA, q).rgb * .35 + texture2D(glowB, q).rgb * .55;
-  c = aces(c);
-  float l = dot(c, vec3(.2126, .7152, .0722));
-  c = mix(vec3(l), c, .82 - dread * .3 + dawn * .2);
-  c *= mix(vec3(.94, 1., 1.06), vec3(1.05, 1., .94), smoothstep(.05, .6, l) + dawn * .5);
-  c = mix(c, vec3(l * 1.3, l * .3, l * .25), hurt * .45);
-  float edge = smoothstep(.08, .62 - dread * .15, r * 1.25);
-  c *= 1. - edge * (.62 + dread * .3);
-  c += vec3(.25, 0., 0.) * edge * hurt;
-  c *= fade;
-  c = pow(max(c, 0.), vec3(1. / 2.2));
-  c += (hash(gl_FragCoord.xy + fract(time) * 917.) - .5) * (.025 + dread * .03) * fade;
-  gl_FragColor = vec4(c, 1.);
-}`
 
 interface Pass {
   material: ShaderMaterial
@@ -142,9 +86,9 @@ function pass(fragmentShader: string, extra: Uniforms = {}): Pass {
   return { material, source, texel }
 }
 
-function small(): WebGLRenderTarget {
-  return new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter })
-}
+const flatTarget = (): WebGLRenderTarget =>
+  new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter })
+const chain = (n: number): WebGLRenderTarget[] => Array.from({ length: n }, flatTarget)
 
 export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
@@ -158,70 +102,109 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
     })
   const samples = supported ? 4 : 0
   const scale = supported ? 1 : 2
-  const reflection = new WebGLRenderTarget(1, 1, {
-    samples,
-    type: HalfFloatType,
-  })
+  const reflection = new WebGLRenderTarget(1, 1, { samples, type: HalfFloatType })
   reflection.resolveDepthBuffer = false
   const target = new WebGLRenderTarget(1, 1, {
     samples,
     type: HalfFloatType,
     depthTexture: new DepthTexture(1, 1, UnsignedIntType),
   })
-  const [a1, a2, b1, b2] = [small(), small(), small(), small()]
+  const blur = chain(4)
+  const down = chain(5)
+  const up = chain(4)
+  const shafted = flatTarget()
+  const graded = flatTarget()
+  const smoothed = flatTarget()
+  const smaa = new SMAAPass()
+
   const threshold = { value: 1 }
-  const bright = pass(BRIGHT, { threshold })
-  const keep = pass(BRIGHT, { threshold: { value: 0 } })
-  const blur = pass(BLUR)
-  const lens: Lens = { exposure: 1, focus: 6, dread: 0, fade: 1, hurt: 0, dawn: 0 }
+  const karis = { value: 0 }
+  const shrink = pass(DOWN, { threshold, karis })
+  const under: IUniform<Texture | null> = { value: null }
+  const grow = pass(UP, { under, spread: { value: 0.65 } })
+  const lens: Lens = {
+    exposure: 1,
+    focus: 6,
+    dread: 0,
+    fade: 1,
+    hurt: 0,
+    dawn: 0,
+    bloom: 0.5,
+    pull: 0.7,
+    grain: 0.022,
+    smooth: true,
+    centre: new Vector2(0.5, 0.52),
+    source: new Vector2(0.5, 0.5),
+    rays: 0,
+    beyond: 10,
+  }
   const grade = {
     frame: { value: target.texture },
     depth: { value: target.depthTexture },
-    glowA: { value: a1.texture },
-    glowB: { value: b1.texture },
+    glow: { value: up[0].texture },
+    shafts: { value: shafted.texture },
+    rays: { value: 0 },
     pixel: { value: new Vector2() },
     clip: { value: new Vector2() },
+    centre: { value: lens.centre },
     exposure: { value: 1 },
     focus: { value: 6 },
     dread: { value: 0 },
     fade: { value: 1 },
     hurt: { value: 0 },
     dawn: { value: 0 },
+    bloom: { value: 0.5 },
+    pull: { value: 0.7 },
     time: light.time,
   }
-  const finish = new ShaderMaterial({
-    vertexShader: SCREEN,
-    fragmentShader: GRADE,
-    uniforms: grade,
-    depthTest: false,
-    depthWrite: false,
+  const tone = pass(GRADE, grade)
+  const beyond = { value: 10 }
+  const shaft = pass(SHAFTS, {
+    depth: grade.depth,
+    clip: grade.clip,
+    origin: { value: lens.source },
+    reach: { value: 0.7 },
+    beyond,
   })
-  const quad = new Mesh(new PlaneGeometry(2, 2), finish)
+  const grain = { value: 0 }
+  const split = { value: 0 }
+  const finish = pass(FINISH, { time: light.time, grain, split })
+  const quad = new Mesh(new PlaneGeometry(2, 2), finish.material)
   quad.frustumCulled = false
   const screen = new Scene()
   screen.add(quad)
   const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const mirror = new PerspectiveCamera()
   const dir = new Vector3()
-  const clips = [new Plane(new Vector3(0, 1, 0), 0.002)]
-  const none: Plane[] = []
+  const size = new Vector2(1, 1)
   let calls = 0
   let triangles = 0
 
-  const run = (step: Pass, from: WebGLRenderTarget, to: WebGLRenderTarget, x: number, y: number): void => {
+  const run = (step: Pass, from: WebGLRenderTarget, to: WebGLRenderTarget | null): void => {
     step.source.value = from.texture
-    step.texel.value.set(x / from.width, y / from.height)
+    step.texel.value.set(1 / from.width, 1 / from.height)
     quad.material = step.material
     renderer.setRenderTarget(to)
     renderer.render(screen, flat)
   }
+  const halve = (levels: WebGLRenderTarget[], from: WebGLRenderTarget, cut: number): void => {
+    levels.forEach((level, i) => {
+      threshold.value = i === 0 ? cut : 0
+      karis.value = i === 0 ? 1 : 0
+      run(shrink, i === 0 ? from : levels[i - 1], level)
+    })
+  }
+  const fit = (t: WebGLRenderTarget, w: number, h: number, shift: number): void =>
+    t.setSize(Math.max(1, w >> shift), Math.max(1, h >> shift))
 
   return {
-    reflection,
+    renderer,
+    mirrors: { sharp: reflection.texture, soft: blur[1].texture, wide: blur[3].texture, size },
     anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy()),
     lens,
-    draw(scene, camera, hidden) {
+    draw(scene, camera, before) {
       renderer.info.reset()
+      before(renderer)
       camera.updateMatrixWorld()
       mirror.copy(camera, false)
       mirror.layers.set(0)
@@ -233,39 +216,34 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       mirror.up.x = -mirror.up.x
       mirror.up.z = -mirror.up.z
       mirror.lookAt(dir.add(mirror.position))
-      const visible = hidden.visible
-      try {
-        hidden.visible = false
-        light.mirrorPass.value = 1
-        renderer.clippingPlanes = clips
-        renderer.setRenderTarget(reflection)
-        renderer.render(scene, mirror)
-      } finally {
-        hidden.visible = visible
-        light.mirrorPass.value = 0
-        renderer.clippingPlanes = none
-      }
+      light.mirrorPass.value = 1
+      renderer.setRenderTarget(reflection)
+      renderer.render(scene, mirror)
+      light.mirrorPass.value = 0
+      halve(blur, reflection, 0)
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
       calls = renderer.info.render.calls
       triangles = renderer.info.render.triangles
-      threshold.value = 0.9 / lens.exposure
-      run(bright, target, a1, 1, 1)
-      run(blur, a1, a2, 1, 0)
-      run(blur, a2, a1, 0, 1)
-      run(keep, a1, b1, 1, 1)
-      run(blur, b1, b2, 1.5, 0)
-      run(blur, b2, b1, 0, 1.5)
+      halve(down, target, 0.8 / lens.exposure)
+      for (let i = up.length - 1; i >= 0; i--) {
+        under.value = down[i].texture
+        run(grow, i === up.length - 1 ? down[i + 1] : up[i + 1], up[i])
+      }
       grade.clip.value.set(camera.near, camera.far)
-      grade.exposure.value = lens.exposure
-      grade.focus.value = lens.focus
-      grade.dread.value = lens.dread
-      grade.fade.value = lens.fade
-      grade.hurt.value = lens.hurt
-      grade.dawn.value = lens.dawn
-      quad.material = finish
-      renderer.setRenderTarget(null)
-      renderer.render(screen, flat)
+      beyond.value = lens.beyond
+      if (lens.rays > 0.01) run(shaft, down[1], shafted)
+      for (const name of ['exposure', 'focus', 'dread', 'fade', 'hurt', 'dawn', 'bloom', 'pull', 'rays'] as const)
+        grade[name].value = lens[name]
+      run(tone, target, graded)
+      let last = graded
+      if (lens.smooth) {
+        smaa.render(renderer, smoothed, graded, 0, false)
+        last = smoothed
+      }
+      grain.value = lens.grain * (1 + lens.dread) * lens.fade
+      split.value = Math.max(0, lens.dread - 0.7) * 0.03 + lens.hurt * 0.012
+      run(finish, last, null)
     },
     resize(camera) {
       const ratio = Math.min(window.devicePixelRatio, 2)
@@ -275,8 +253,14 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       renderer.setSize(w, h, false)
       target.setSize(w * scale, h * scale)
       reflection.setSize(w * scale, h * scale)
-      for (const t of [a1, a2]) t.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2))
-      for (const t of [b1, b2]) t.setSize(Math.max(1, w >> 4), Math.max(1, h >> 4))
+      size.set(w * scale, h * scale)
+      blur.forEach((t, i) => fit(t, w, h, i + 1))
+      down.forEach((t, i) => fit(t, w, h, i + 1))
+      up.forEach((t, i) => fit(t, w, h, i + 1))
+      fit(shafted, w, h, 2)
+      graded.setSize(w, h)
+      smoothed.setSize(w, h)
+      smaa.setSize(w, h)
       grade.pixel.value.set(1 / w, 1 / h)
       camera.aspect = w / h
       camera.updateProjectionMatrix()

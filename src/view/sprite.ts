@@ -1,7 +1,23 @@
-import { Color, DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector4, type Vector3 } from 'three'
-import type { Sprite } from './assets.ts'
+import {
+  DoubleSide,
+  Group,
+  Mesh,
+  NoColorSpace,
+  PlaneGeometry,
+  ShaderMaterial,
+  SRGBColorSpace,
+  TextureLoader,
+  Vector2,
+  Vector4,
+  type Texture,
+} from 'three'
+import sheets from '../generated/cast.json'
+import type { Cast } from '../sim/types.ts'
+import { createBlend } from './blend.ts'
 import { COMMON, slot, withLight, type Light } from './light.ts'
-import { cubeSlots } from './surface.ts'
+import { BODIES, CLIPS } from './people.ts'
+import { stillWarp, type Maker } from './rig.ts'
+import { createSkin } from './skin.ts'
 
 const VERT = `
 varying vec2 vUv;
@@ -119,78 +135,105 @@ void main(){
   gl_FragColor = vec4(safe(c), alpha);
 }`
 
-export interface Figure {
-  mesh: Mesh
-  cube: Vector3[]
-  body: Vector4
-  warp: Vector4
-  look: Vector4
-  extra: Vector4
-  head: Vector2
-  rim: Color
-  glow: Color
-  wear(sprite: Sprite): void
-  size(height: number, frame: number): { width: number; height: number }
+type Sheet = keyof typeof sheets
+
+const STAND_IN: Readonly<Record<Cast, Sheet>> = {
+  nurse: 'nurse',
+  clerk: 'clerk',
+  elder: 'granny',
+  guard: 'guard',
+  hoodie: 'coat',
+  courier: 'worker',
+  lady: 'coat',
+  worker: 'worker',
+  stalker: 'stalker',
+}
+
+interface Sprite {
+  color: Texture
+  shape: Texture
+  sheet: (typeof sheets)[Sheet]
 }
 
 const geometry = new PlaneGeometry(1.6, 1.4)
 geometry.translate(0, 0.7, 0)
 
-export function createFigure(light: Light): Figure {
-  const cube = cubeSlots()
-  const colorMap = slot(null)
-  const shapeMap = slot(null)
-  const body = new Vector4(0, 0, 1, 0.54)
-  const warp = new Vector4()
-  const look = new Vector4(0, 0, 0, 1)
-  const extra = new Vector4(1, 0, 1, 0)
-  const head = new Vector2(0.5, 0.88)
-  const rim = new Color(0, 0, 0)
-  const glow = new Color(1, 0.15, 0.08)
-  const material = new ShaderMaterial({
-    vertexShader: VERT,
-    fragmentShader: FRAG,
-    side: DoubleSide,
-    alphaToCoverage: true,
-    uniforms: withLight(light, {
-      colorMap,
-      shapeMap,
-      cube: { value: cube },
-      body: { value: body },
-      warp: { value: warp },
-      look: { value: look },
-      extra: { value: extra },
-      head: { value: head },
-      rimColor: { value: rim },
-      glowColor: { value: glow },
-    }),
-  })
-  const mesh = new Mesh(geometry, material)
-  mesh.frustumCulled = false
-  let worn: Sprite | null = null
-  return {
-    mesh,
-    cube,
-    body,
-    warp,
-    look,
-    extra,
-    head,
-    rim,
-    glow,
-    wear(sprite) {
-      worn = sprite
-      colorMap.value = sprite.color
-      shapeMap.value = sprite.shape
-      body.w = sprite.aspect
-    },
-    size(height, frame) {
-      const h = height * (worn?.scale[frame] ?? 1)
-      const w = h * body.w
-      mesh.scale.set(w, h, 1)
-      const spot = worn?.head[frame] ?? [0.5, 0.88]
-      head.set(spot[0], spot[1])
-      return { width: w, height: h }
-    },
+export async function loadSprites(light: Light): Promise<Maker> {
+  const loader = new TextureLoader()
+  const load = async (path: string, srgb: boolean): Promise<Texture> => {
+    const map = await loader.loadAsync(path)
+    map.colorSpace = srgb ? SRGBColorSpace : NoColorSpace
+    return map
+  }
+  const names = [...new Set(Object.values(STAND_IN))]
+  const sprites = new Map(
+    await Promise.all(
+      names.map(async (name): Promise<[Sheet, Sprite]> => {
+        const [color, shape] = await Promise.all([
+          load(`cast/${name}.png`, true),
+          load(`cast/${name}_shape.png`, false),
+        ])
+        return [name, { color, shape, sheet: sheets[name] }]
+      }),
+    ),
+  )
+  return (cast, layer) => {
+    const sprite = sprites.get(STAND_IN[cast])
+    if (!sprite) throw Error(`No sprite for ${cast}`)
+    const { aspect, scale, head: heads } = sprite.sheet
+    const skin = createSkin(light, BODIES[cast].height)
+    const body = new Vector4(0, 0, 1, aspect)
+    const bend = new Vector4()
+    const look = new Vector4(0, 0, 0, 1)
+    const extra = new Vector4(1, 0, 1, 0)
+    const head = new Vector2(0.5, 0.88)
+    const material = new ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      side: DoubleSide,
+      alphaToCoverage: true,
+      uniforms: withLight(light, {
+        colorMap: slot(sprite.color),
+        shapeMap: slot(sprite.shape),
+        cube: { value: skin.high },
+        body: { value: body },
+        warp: { value: bend },
+        look: { value: look },
+        extra: { value: extra },
+        head: { value: head },
+        rimColor: { value: skin.rim },
+        glowColor: { value: skin.glow },
+      }),
+    })
+    const mesh = new Mesh(geometry, material)
+    mesh.frustumCulled = false
+    mesh.layers.set(layer)
+    const root = new Group()
+    root.add(mesh)
+    const blend = createBlend(CLIPS, 'walk')
+    const warp = stillWarp()
+    const tall = BODIES[cast].height
+    return {
+      root,
+      skin,
+      blend,
+      warp,
+      headAt: (out) => out.set((head.x - 0.5) * mesh.scale.x, head.y * mesh.scale.y, 0).add(root.position),
+      footAt: (left, out) => out.set(root.position.x + (left ? 0.1 : -0.1), 0, root.position.z),
+      pose(phase) {
+        const weight = (name: (typeof CLIPS)[number]): number => blend.weights.get(name) ?? 0
+        const moving = weight('walk') + weight('creep') + weight('run') * 1.6
+        const turn = skin.look.z
+        const frame = turn > 0.5 ? 2 : Math.floor(phase * 2) % 2
+        const h = tall * scale[frame]
+        mesh.scale.set(h * aspect, h, 1)
+        mesh.rotation.y = -root.rotation.y
+        head.set(heads[frame][0], heads[frame][1])
+        body.set(frame, phase * Math.PI * 2, moving, aspect)
+        bend.set(warp.tilt, Math.min(1.3, warp.stretch * 3.4), Math.min(1, Math.abs(warp.twitch) * 2), 0)
+        look.set(skin.look.x, skin.look.y * 0.5, turn, skin.extra.w)
+        extra.set(skin.extra.x, 0, skin.extra.z * 0.5, warp.eyes)
+      },
+    }
   }
 }

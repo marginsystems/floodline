@@ -1,6 +1,4 @@
 import argparse
-import glob
-import hashlib
 import json
 import math
 import os
@@ -14,20 +12,26 @@ from mathutils import Matrix, Vector
 from PIL import Image
 from scipy import ndimage as nd
 
+import importlib
+
+from scipy.optimize import nnls
+
 import assets
 import geo
-import scene as S
+import sky as skies
+from kit import EYE, FOV, LOOK, T
+from verify import script_hash
 
 T0 = time.time()
 TURN = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)
 POWER = 2.5
-GRID = dict(origin=[-1.0, 0.15, -14.5], spacing=[0.5, 0.45, 0.5], counts=[5, 6, 34])
-FLOOR_MIN, FLOOR_MAX = (-1.4, -15.5), (1.4, 2.5)
 GROUPS = ('base', 'hall')
 LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
-EYE, LOOK, FOV = (0, 1.45, 1.8), (0, 1.25, -6), 62
-TARGET = dict(hall=0.8, base=0.2)
-GLOW_STRENGTH = dict(lamp_hall=6.0, lamp_base=1.8)
+MODULES = dict(corridor='scene', lobby='lobby')
+S = None
+SKY = None
+TMP = os.path.join(assets.CACHE, 'tmp', str(os.getpid()))
+os.makedirs(TMP, exist_ok=True)
 
 
 def say(*a):
@@ -49,7 +53,7 @@ def setup():
     c.diffuse_bounces = 4
     c.glossy_bounces = 3
     c.transmission_bounces = 2
-    c.transparent_max_bounces = 2
+    c.transparent_max_bounces = 4
     c.sample_clamp_indirect = 4
     c.caustics_reflective = c.caustics_refractive = False
     c.use_denoising = False
@@ -87,7 +91,8 @@ def material(name, tex):
         n.image = picture(tex[k], raw)
         t.links.new(uv.outputs[0], n.inputs[0])
         return n
-    t.links.new(img('diff', False).outputs[0], b.inputs['Base Color'])
+    diff = img('diff', False)
+    t.links.new(diff.outputs[0], b.inputs['Base Color'])
     sep = t.nodes.new('ShaderNodeSeparateColor')
     t.links.new(img('arm').outputs[0], sep.inputs[0])
     nm = t.nodes.new('ShaderNodeNormalMap')
@@ -95,16 +100,30 @@ def material(name, tex):
     t.links.new(img('nor').outputs[0], nm.inputs['Color'])
     target = t.nodes.new('ShaderNodeTexImage')
     target.name = 'BAKE'
-    MATS[name] = dict(m=m, t=t, b=b, sep=sep, nm=nm, target=target)
+    MATS[name] = dict(m=m, t=t, b=b, sep=sep, nm=nm, target=target, diff=diff)
     return m
 
 
 def surface_mode(bake):
-    for d in MATS.values():
+    for name, d in MATS.items():
         t, b = d['t'], d['b']
         for k in ('Metallic', 'Roughness', 'Normal'):
             for l in list(b.inputs[k].links):
                 t.links.remove(l)
+        if name == 'floor':
+            t.links.new(d['diff'].outputs[0], b.inputs['Base Color'])
+            if not bake:
+                dim, gloss = S.FLOOR_LOOK
+                mix = t.nodes.get('DIM') or t.nodes.new('ShaderNodeVectorMath')
+                mix.name, mix.operation = 'DIM', 'SCALE'
+                mix.inputs['Scale'].default_value = dim
+                t.links.new(d['diff'].outputs[0], mix.inputs[0])
+                t.links.new(mix.outputs[0], b.inputs['Base Color'])
+                b.inputs['Specular IOR Level'].default_value = 0.5
+                b.inputs['Roughness'].default_value = gloss
+                b.inputs['Metallic'].default_value = 0
+                t.links.new(d['nm'].outputs[0], b.inputs['Normal'])
+                continue
         if bake:
             b.inputs['Metallic'].default_value = 0
             b.inputs['Roughness'].default_value = 1
@@ -167,6 +186,7 @@ def hide_from_rays(o):
 
 
 LIGHTS = []
+GAIN = {}
 
 
 def add_lights(world):
@@ -183,28 +203,38 @@ def add_lights(world):
             d.size, d.size_y = l['rect']
             d.spread = math.radians(l['spread'])
             fwd = (b3(l['look']) - o.location).normalized()
-            x = Vector((1, 0, 0))
             z = -fwd
+            x = Vector((1, 0, 0)) if abs(fwd.x) < 0.9 else Vector((0, 1, 0))
             y = z.cross(x).normalized()
+            x = y.cross(z).normalized()
             o.rotation_euler = Matrix((x, y, z)).transposed().to_euler()
+        elif l['kind'] == 'SUN':
+            d.angle = l['size']
+            o.rotation_euler = (b3(l['look']) - o.location).to_track_quat('-Z', 'Y').to_euler()
         else:
             d.shadow_soft_size = l['size']
         if l['kind'] == 'SPOT':
             d.spot_size = math.radians(l['spread'])
-            d.spot_blend = 0.7
+            d.spot_blend = l.get('blend', 0.8)
             o.rotation_euler = (b3(l['look']) - o.location).to_track_quat('-Z', 'Y').to_euler()
-        LIGHTS.append((l['group'], o, l['watts']))
+        rig = l.get('rig', 'fixed')
+        GAIN.setdefault(rig, 1.0)
+        LIGHTS.append(dict(group=l['group'], o=o, watts=l['watts'], rig=rig, share=dict(field=l.get('field', 1.0), surface=l.get('surface', 1.0))))
 
 
-GAIN = dict(base=1.0, hall=1.0)
+MODE = ['field']
 
 
-def burn(*groups):
-    for g, o, watts in LIGHTS:
-        o.hide_render = g not in groups
-        o.data.energy = watts * GAIN[g]
+def burn(*groups, rigs=None):
+    for l in LIGHTS:
+        on = l['group'] in groups and (rigs is None or l['rig'] in rigs)
+        e = l['watts'] * GAIN[l['rig']] * l['share'][MODE[0]]
+        l['o'].hide_render = not on or e <= 0
+        l['o'].data.energy = e
+    if SKY:
+        SKY['node'].inputs[1].default_value = SKY['light'] if 'base' in groups and (rigs is None or 'sky' in rigs) else 0.0
     for g in GROUPS:
-        GLOWS['lamp_' + g].inputs[1].default_value = GLOW_STRENGTH['lamp_' + g] if g in groups else 0.0
+        GLOWS['lamp_' + g].inputs[1].default_value = S.GLOW_STRENGTH['lamp_' + g] if g in groups else 0.0
 
 
 def select(o):
@@ -259,8 +289,8 @@ def measure(points, normals, runs, tile=2):
     im = bpy.data.images.new('probe', cols * tile, rows * tile, float_buffer=True, is_data=True)
     target.image = im
     out = []
-    for g, samples in runs:
-        burn(g)
+    for g, samples, *rigs in runs:
+        burn(g, rigs=rigs[0] if rigs else None)
         q = run_bake(o, im, samples)[::-1]
         out.append(q.reshape(rows, tile, cols, tile, 4).mean((1, 3)).reshape(-1, 4)[:m, :3])
     bpy.data.objects.remove(o, do_unlink=True)
@@ -269,30 +299,54 @@ def measure(points, normals, runs, tile=2):
 
 
 def calibrate():
-    hall_pts = [(s * 1.29, y, z + dz) for z in (-2.2, -5.6) for s in (-1, 1) for y in (1.2, 1.5, 1.8) for dz in (-0.3, 0, 0.3)]
-    hall_n = [(-np.sign(p[0]), 0, 0) for p in hall_pts]
-    (h,) = measure(hall_pts, hall_n, [('hall', 64)])
-    base_pts = [(x, y, 0.08) for x in (-0.9, 0.9) for y in (1.2, 1.6, 2.0)]
-    (bv,) = measure(base_pts, [(0, 0, 1)] * len(base_pts), [('base', 64)])
-    hv, bm = float(np.percentile(h @ LUM, 75)), float((bv @ LUM).mean())
-    say('calibration hall %.4f base %.4f' % (hv, bm))
-    if hv <= 1e-5 or bm <= 1e-5:
-        for g, o, watts in LIGHTS:
-            say(g, tuple(o.location), tuple(o.rotation_euler), o.data.energy, o.hide_render)
-        pts = [(0, 1.0, -2.2), (0, 1.0, -2.2), (0, 10, 0)]
-        nrm = [(0, 1, 0), (0, -1, 0), (0, -1, 0)]
-        say('probe test', measure(pts, nrm, [('hall', 16)]))
-        bpy.data.objects['world'].hide_render = True
-        say('probe test without world', measure(pts, nrm, [('hall', 16)]))
-        for g, o, watts in LIGHTS:
-            o.visible_camera = True
-            if o.data.type == 'AREA':
-                o.data.spread = math.pi
-        say('probe test plain lights', measure(pts, nrm, [('hall', 16)]))
-        raise RuntimeError('calibration measured no light')
-    GAIN['hall'] = TARGET['hall'] / hv
-    GAIN['base'] = TARGET['base'] / bm
-    say('gains', GAIN)
+    MODE[0] = 'surface'
+    for rig, r in S.RIGS.items():
+        pts, nrm = zip(*r['pts'])
+        (v,) = measure(pts, nrm, [(r['group'], 64, [rig])])
+        lum = v @ LUM
+        got = float(lum.mean() if r['pct'] is None else np.percentile(lum, r['pct']))
+        say('calibration %s %.4f -> %.3f' % (rig, got, r['target']))
+        if got <= 1e-6:
+            raise RuntimeError(f'calibration of {rig} measured no light')
+        GAIN[rig] = r['target'] / got
+    MODE[0] = 'field'
+    F = getattr(S, 'FILL', None)
+    if F:
+        fills = [k for k in GAIN if k.startswith('fill')]
+        others = [k for k in GAIN if k not in fills]
+        pts = [(0, F['y'], z) for z in F['zs']]
+        nrm = [(0, 0, 1)] * len(pts)
+        runs = [('base', 64, others), ('hall', 64, others)] + [(F['group'], 32, [k]) for k in fills]
+        res = [v @ LUM for v in measure(pts, nrm, runs)]
+        have = res[0] + res[1]
+        A = np.stack(res[2:], 1)
+        want = np.array([F['target'](z) for z in F['zs']])
+        wt = np.array([F['weight'](z) for z in F['zs']])
+        reg = np.eye(len(fills)) * 0.03 * A.max()
+        sol, _ = nnls(np.vstack([A * wt[:, None], reg]), np.concatenate([np.maximum(want - have, 0) * wt, np.zeros(len(fills))]))
+        for k, g in zip(fills, sol):
+            GAIN[k] = float(g)
+        say('fill before', [round(float(v), 2) for v in have[::2]])
+        say('fill after ', [round(float(v), 2) for v in (have + A @ sol)[::2]])
+    say('gains', {k: round(v, 3) for k, v in GAIN.items()})
+
+
+def survey():
+    zs = np.arange(S.GRID['origin'][2], 1.01, 0.5)
+    pts = [(0, 1.5, z) for z in zs]
+    six = [(0, 0, 1), (0, 0, -1), (0, 1, 0)]
+    res = measure(np.repeat(pts, 3, 0), six * len(pts), [(g, 48) for g in GROUPS])
+    b, h = [(v @ LUM).reshape(-1, 3) for v in res]
+    say('   z    base+Z base-Z base+Y  hall+Z hall-Z hall+Y')
+    for z, x, y in zip(zs, b, h):
+        say('%6.1f  %6.3f %6.3f %6.3f  %6.3f %6.3f %6.3f' % (z, *x, *y))
+    if hasattr(S, 'WALLS'):
+        pts, nrm = zip(*S.WALLS)
+        MODE[0] = 'surface'
+        res = measure(pts, nrm, [(g, 48) for g in GROUPS])
+        MODE[0] = 'field'
+        for p, x, y in zip(pts, res[0] @ LUM, res[1] @ LUM):
+            say('wall %s base %.3f hall %.3f' % (np.round(p, 2).tolist(), x, y))
 
 
 def read_exr(path):
@@ -345,7 +399,7 @@ def oidn(a, name):
     r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
     r.image_settings.file_format = 'OPEN_EXR'
     r.image_settings.color_depth = '32'
-    r.filepath = os.path.join(assets.CACHE, f'clean_{name}.exr')
+    r.filepath = os.path.join(TMP, f'clean_{name}.exr')
     bpy.ops.render.render(write_still=True, scene=s.name)
     out = np.maximum(read_exr(r.filepath), 0)
     bpy.data.scenes.remove(s)
@@ -410,27 +464,29 @@ def bake_atlas(obj, rects, size, samples):
         d['target'].image = im
         d['t'].nodes.active = d['target']
     res = {}
+    MODE[0] = 'surface'
     for g in GROUPS:
         burn(g)
         raw = run_bake(obj, im, samples)[::-1].copy()
         say('baked atlas', g, 'coverage %.2f' % (raw[..., 3] > 0.5).mean())
-        res[g], full = clean_atlas(raw, rects, g)
+        res[g], full = clean_atlas(raw, rects, g, 4 if size >= 2048 else 2)
     return res, full
 
 
 def bake_floor(samples):
-    (x0, z0), (x1, z1) = FLOOR_MIN, FLOOR_MAX
+    (x0, z0), (x1, z1) = S.FLOOR_MIN, S.FLOOR_MAX
     p = np.array([(x0, 0.002, z0), (x0, 0.002, z1), (x1, 0.002, z1), (x1, 0.002, z0)])
     uv = np.array([(0, 0), (0, 1), (1, 1), (1, 0)], float)
     o, target = receiver('floor_probe', p, np.array([(0, 1, 2), (0, 2, 3)]), uv)
-    W, H = 256, 2048
+    W, H = S.FLOOR_RES
     im = bpy.data.images.new('floor_probe', W, H, float_buffer=True, is_data=True)
     target.image = im
     xs = x0 + (np.arange(W) + 0.5) / W * (x1 - x0)
     zs = z0 + (np.arange(H) + 0.5) / H * (z1 - z0)
     X, Z = np.meshgrid(xs, zs)
-    inside = ((np.abs(X) < 1.27) & (Z > -14.98) & (Z < -0.17)) | ((np.abs(X) < 1.08) & (Z > 0.09) & (Z < 2.38)) | ((np.abs(X) < 0.6) & (Z >= -0.17) & (Z <= 0.09))
+    inside = S.inside(X, Z)
     res = {}
+    MODE[0] = 'surface'
     for g in GROUPS:
         burn(g)
         a = run_bake(o, im, samples)[::-1, :, :3].copy()
@@ -441,16 +497,18 @@ def bake_floor(samples):
 
 
 def bake_field(world, samples):
+    MODE[0] = 'field'
+    GRID = S.GRID
     nx, ny, nz = GRID['counts']
     z, y, x = np.meshgrid(np.arange(nz), np.arange(ny), np.arange(nx), indexing='ij')
     pts = np.array(GRID['origin']) + np.stack([x, y, z], -1).reshape(-1, 3) * np.array(GRID['spacing'])
     six = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], float)
     vals = [v.reshape(-1, 6, 3) for v in measure(np.repeat(pts, 6, 0), np.tile(six, (len(pts), 1)), [(g, samples) for g in GROUPS])]
-    bad = (np.abs(pts[:, 2]) < 0.2) & ((np.abs(pts[:, 0]) > 0.6) | (pts[:, 1] > 2.1))
+    bad = S.blocked(pts)
     for lo, hi in world.solids:
         bad |= ((pts > lo - 0.02) & (pts < hi + 0.02)).all(1)
     bright = sum(v.sum((1, 2)) for v in vals).reshape(nz, ny, nx)
-    bad = bad.reshape(nz, ny, nx) | (bright < nd.median_filter(bright, 3, mode='nearest') * 0.15)
+    bad = bad.reshape(nz, ny, nx) | (bright < nd.median_filter(bright, 3, mode='nearest') * 0.15) | (bright <= 0)
     say('field probes filled from neighbours:', int(bad.sum()))
     res = {}
     for g, v in zip(GROUPS, vals):
@@ -509,40 +567,157 @@ def tonemap(a, exposure):
     return assets.to_srgb(v @ mo.T)
 
 
-def pick_exposure(a):
-    lum = a @ LUM
-    key = float(np.exp(np.log(np.maximum(lum, 1e-4)).mean()))
-    return round(float(np.clip(0.045 / key, 0.5, 4.0)), 2)
-
-
 def save_jpg(a, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8)).save(path, quality=92)
 
 
-def script_hash():
-    h = hashlib.sha256()
-    for f in sorted(glob.glob(os.path.join(assets.HERE, '*.py')) + glob.glob(os.path.join(assets.HERE, '*.sh'))):
-        h.update(os.path.basename(f).encode())
-        h.update(open(f, 'rb').read())
-    return h.hexdigest()
+def add_sky(out):
+    global SKY
+    cfg = S.SKY
+    path, rec = skies.fetch(cfg['asset'])
+    im = bpy.data.images.load(path)
+    w, h = im.size
+    a = np.empty(w * h * 4, np.float32)
+    im.pixels.foreach_get(a)
+    img = np.nan_to_num(a.reshape(h, w, 4)[::-1, :, :3])
+    u = T('skyu', cfg['u'])
+    yaw = skies.yaw_for(u)
+    seen = skies.window(img, u)
+    level = float(np.median(seen @ LUM))
+    light = T('sky', cfg['level']) / level
+    tint = np.minimum(seen, level * 8).reshape(-1, 3).mean(0)
+    bu, bv, _ = skies.brightest(img)
+    shipped, strength = skies.ship(path, img, light, u, out)
+    if shipped.endswith('.jpg'):
+        bpy.data.images.remove(im)
+        im = bpy.data.images.load(shipped)
+        a = np.empty(w * h * 4, np.float32)
+        im.pixels.foreach_get(a)
+        img = assets.to_lin(a.reshape(h, w, 4)[::-1, :, :3])
+    light = strength
+    t = bpy.context.scene.world.node_tree
+    bg = t.nodes['Background']
+    tc, mp, env = t.nodes.new('ShaderNodeTexCoord'), t.nodes.new('ShaderNodeMapping'), t.nodes.new('ShaderNodeTexEnvironment')
+    env.image = im
+    mp.inputs['Rotation'].default_value[2] = -yaw
+    t.links.new(tc.outputs['Generated'], mp.inputs['Vector'])
+    t.links.new(mp.outputs[0], env.inputs[0])
+    t.links.new(env.outputs[0], bg.inputs[0])
+    SKY = dict(node=bg, light=light, yaw=yaw, img=img, file=os.path.basename(shipped), rec=rec, sun=skies.direction_of(bu, bv, yaw), tint=tint / tint.max())
+    say('sky', cfg['asset'], 'yaw', yaw, 'median', round(level, 3), 'intensity', round(light, 3), 'brightest u,v', round(bu, 3), round(bv, 3),
+        'dir', SKY['sun'].round(2).tolist(), 'tint', SKY['tint'].round(2).tolist(), 'max', float(img.max()))
+
+
+def check_sky():
+    hidden = [o for o in bpy.context.scene.objects if o.type == 'MESH' and not o.hide_render]
+    for o in hidden:
+        o.hide_render = True
+    burn('base', rigs=['sky'])
+    errs = []
+    for ang in (0, 70, 160, 250):
+        r = math.radians(ang)
+        d = np.array([math.cos(r), 0.25, math.sin(r)])
+        d /= np.linalg.norm(d)
+        cam = camera((0, 50, 0), tuple(np.array((0, 50, 0)) + d), (32, 32))
+        cam.data.angle = math.radians(10)
+        path = os.path.join(TMP, 'skychk.exr')
+        render(4, path)
+        got = read_exr(path)[8:24, 8:24].reshape(-1, 3).mean(0) / SKY['light']
+        el = math.degrees(math.asin(d[1]))
+        want = skies.window(SKY['img'], skies.u_of(d, SKY['yaw']), 2.5, el - 2.5, el + 2.5).reshape(-1, 3).mean(0)
+        errs.append(float(abs(got @ LUM - want @ LUM) / max(want @ LUM, 1e-4)))
+        say('sky check', ang, got.round(3).tolist(), want.round(3).tolist())
+    for o in hidden:
+        o.hide_render = False
+    if np.median(errs) > 0.2:
+        raise RuntimeError('sky orientation in Blender does not match the recorded yaw')
+    return max(errs)
+
+
+def figures(spots):
+    cast = json.load(open(os.path.join(assets.ROOT, 'src', 'generated', 'cast.json')))
+    pts = [(x, 1.3, z) for z, _, x in spots]
+    six = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+    MODE[0] = 'field'
+    cube = sum(measure(np.repeat(pts, 6, 0), six * len(pts), [(g, 64) for g in GROUPS])).reshape(-1, 6, 3)
+    objs = []
+    for (z, who, x), c in zip(spots, cube):
+        im = np.asarray(Image.open(os.path.join(assets.ROOT, 'public', 'cast', who + '.png')).convert('RGBA'), np.float32) / 255
+        im = im[:, :im.shape[1] // 3]
+        dark = 1 - 0.96 * float(1 - assets.smooth(-6.6, -5.4, z)) if S.NAME == 'corridor' else 1.0
+        light = (c[4] + 0.25 * c[2]) * 1.25 * dark + 0.01
+        col = assets.to_lin(im[..., :3]) * light
+        hgt = 1.72 * cast[who]['scale'][0]
+        wid = hgt * cast[who]['aspect']
+        img = bpy.data.images.new('fig', im.shape[1], im.shape[0], float_buffer=True, alpha=True)
+        img.pixels.foreach_set(np.concatenate([col, im[..., 3:]], -1)[::-1].astype(np.float32).ravel())
+        m = bpy.data.materials.new('fig')
+        m.use_nodes = True
+        t = m.node_tree
+        t.nodes.clear()
+        tx, e, tr, mx, o = (t.nodes.new(k) for k in ('ShaderNodeTexImage', 'ShaderNodeEmission', 'ShaderNodeBsdfTransparent', 'ShaderNodeMixShader', 'ShaderNodeOutputMaterial'))
+        tx.image = img
+        t.links.new(tx.outputs[0], e.inputs[0])
+        t.links.new(tx.outputs[1], mx.inputs[0])
+        t.links.new(tr.outputs[0], mx.inputs[1])
+        t.links.new(e.outputs[0], mx.inputs[2])
+        t.links.new(mx.outputs[0], o.inputs[0])
+        p = np.array([(x - wid / 2, 0, z), (x + wid / 2, 0, z), (x + wid / 2, hgt, z), (x - wid / 2, hgt, z)])
+        ob = make_object('fig', p, None, np.array([(0, 1, 2), (0, 2, 3)]), {'uv': np.array([(0, 1), (1, 1), (1, 0), (0, 0)], float)}, [m])
+        hide_from_rays(ob)
+        objs.append(ob)
+    return objs
+
+
+def shot(path, size, samples, *groups, view=(EYE, LOOK)):
+    MODE[0] = 'surface'
+    burn(*groups)
+    camera(view[0], view[1], size)
+    tmp = os.path.join(TMP, 'shot.exr')
+    render(samples, tmp)
+    a = read_exr(tmp)
+    save_jpg(tonemap(a, T('exp', S.EXPOSURE)), path)
+    return a
+
+
+def regions(a):
+    h, w = a.shape[:2]
+    lum = a @ LUM
+    cab = np.concatenate([lum[h // 5:4 * h // 5, w // 20:w // 5].ravel(), lum[h // 5:4 * h // 5, 3 * w // 4:19 * w // 20].ravel()])
+    mid = lum[h // 4:3 * h // 4, w // 3:3 * w // 5]
+    return dict(cabin=round(float(cab.mean()), 4), opening=round(float(mid.mean()), 4), frame=round(float(lum.mean()), 4))
 
 
 def main():
+    global S
     ap = argparse.ArgumentParser()
+    ap.add_argument('--set', default='corridor', choices=list(MODULES))
     ap.add_argument('--preview', action='store_true')
+    ap.add_argument('--draft', action='store_true')
     ap.add_argument('--size', type=int, default=2048)
     ap.add_argument('--samples', type=int, default=64)
     ap.add_argument('--budget', type=float, default=300)
+    ap.add_argument('--tag', default='')
     ap.add_argument('--work', default=os.path.join(assets.ROOT, 'work'))
     args = ap.parse_args()
-    os.makedirs(args.work, exist_ok=True)
-    tex, glow, credits = assets.prepare()
-    say('textures ready')
+    S = importlib.import_module(MODULES[args.set])
+    work = os.path.join(args.work, args.set)
+    os.makedirs(work, exist_ok=True)
+    out = os.path.join(assets.ROOT, 'public', S.OUT)
+    if args.preview:
+        out = TMP
+    if args.draft:
+        out = os.path.join(work, 'draft')
+        args.size, args.samples = 1024, 16
     world = S.build()
-    tiles = {k: v['tile'] for k, v in assets.MATERIALS.items()}
-    meshes, rects, density = geo.pack(world, tiles, args.size)
-    say('charts', len(rects), 'texels/m %.1f' % density, 'triangles', sum(len(m['f']) for m in meshes.values()))
+    tex, glow, credits = assets.prepare(S.NAME, out, set(world.parts))
+    tex.update(world.models)
+    credits += list(world.credits.values())
+    say('textures ready')
+    tiles = {k: v['tile'] for k, v in assets.materials(S.NAME).items()}
+    meshes, rects, density = geo.pack(world, tiles, args.size, pad=4 if args.size >= 2048 else 2)
+    say('charts', len(rects), 'texels/m %.1f' % density, 'triangles', sum(len(m['f']) + len(m['back']) for m in meshes.values()))
 
     setup()
     names = [k for k in meshes if k not in glow]
@@ -556,25 +731,43 @@ def main():
     for k in glow:
         m = meshes[k]
         hide_from_rays(make_object(k, m['p'], m['n'], m['f'], {'uv': m['uv']}, [glow_material(k, glow[k])]))
-    fp = np.array([(-1.6, 0, -15.3), (-1.6, 0, 2.5), (1.6, 0, 2.5), (1.6, 0, -15.3)])
+    x0, z0, x1, z1 = S.GROUND
+    fp = np.array([(x0, 0, z0), (x0, 0, z1), (x1, 0, z1), (x1, 0, z0)])
     fmat = material('floor', tex['floor'])
-    make_object('floor', fp, None, np.array([(0, 1, 2), (0, 2, 3)]), {'uv': fp[:, [0, 2]] / assets.FLOOR_TILE}, [fmat])
+    make_object('floor', fp, None, np.array([(0, 1, 2), (0, 2, 3)]), {'uv': np.stack([fp[:, 0], -fp[:, 2]], 1) / assets.SETS[S.NAME]['tile']}, [fmat])
+    sky_err = None
+    if hasattr(S, 'SKY'):
+        add_sky(out)
+        credits.append(SKY['rec'])
+        S.daylight(world, SKY)
+        sky_err = check_sky()
     add_lights(world)
     surface_mode(True)
+    MODE[0] = 'field'
     calibrate()
+    exposure = T('exp', S.EXPOSURE)
 
-    if args.preview:
+    if args.preview and T('quick', 0):
         surface_mode(False)
-        camera(EYE, LOOK, (800, 450))
-        burn(*GROUPS)
-        render(32, os.path.join(assets.CACHE, 'p.exr'))
-        a = read_exr(os.path.join(assets.CACHE, 'p.exr'))
-        e = pick_exposure(a)
-        say('exposure', e, 'mean', float((a @ LUM).mean()))
-        save_jpg(tonemap(a, e), os.path.join(args.work, 'preview.jpg'))
-        burn('base')
-        render(24, os.path.join(assets.CACHE, 'pb.exr'))
-        save_jpg(tonemap(read_exr(os.path.join(assets.CACHE, 'pb.exr')), e), os.path.join(args.work, 'preview_base.jpg'))
+        say('regions', regions(shot(os.path.join(work, f'preview{args.tag}.jpg'), (960, 540), 24, *GROUPS)))
+        return
+    if args.preview:
+        survey()
+        figs = figures(S.FIGURES)
+        for f in figs:
+            f.hide_render = True
+        surface_mode(False)
+        tag = args.tag
+        a = shot(os.path.join(work, f'preview{tag}.jpg'), (960, 540), 32, *GROUPS)
+        say('regions', regions(a))
+        for f in figs:
+            f.hide_render = False
+        shot(os.path.join(work, f'figures{tag}.jpg'), (960, 540), 24, *GROUPS)
+        for f in figs:
+            f.hide_render = True
+        shot(os.path.join(work, f'base{tag}.jpg'), (640, 360), 16, 'base')
+        for i, v in enumerate(getattr(S, 'VIEWS', [])):
+            shot(os.path.join(work, f'view{i}{tag}.jpg'), (640, 360), 16, *GROUPS, view=v)
         return
 
     im = bpy.data.images.new('timing', 256, 256, float_buffer=True, alpha=True, is_data=True)
@@ -582,63 +775,71 @@ def main():
     for d in MATS.values():
         d['target'].image = im
         d['t'].nodes.active = d['target']
-    burn('hall')
-    t = time.time()
-    run_bake(obj, im, 4)
-    t1 = time.time()
-    run_bake(obj, im, 36)
-    per = max((time.time() - t1) - (t1 - t), 0.05) / 32 * (args.size / 256) ** 2
-    samples = int(np.clip(args.budget / 2 / max(per, 1e-3), 24, args.samples))
-    say('estimated %.2fs per sample, using %d' % (per, samples))
+    samples = args.samples
+    if not args.draft:
+        MODE[0] = 'surface'
+        burn('hall' if not SKY else 'base')
+        t = time.time()
+        run_bake(obj, im, 4)
+        t1 = time.time()
+        run_bake(obj, im, 36)
+        per = max((time.time() - t1) - (t1 - t), 0.05) / 32 * (args.size / 256) ** 2
+        samples = int(np.clip(args.budget / 2 / max(per, 1e-3), 24, args.samples))
+        say('estimated %.2fs per sample, using %d' % (per, samples))
 
     atlas, full = bake_atlas(obj, rects, args.size, samples)
-    floor, inside = bake_floor(max(samples, 64))
-    field, filled = bake_field(world, 128)
+    floor, inside = bake_floor(max(samples, 64) if not args.draft else 16)
+    field, filled = bake_field(world, 128 if not args.draft else 24)
 
     ranges, stats = {}, {}
     blob = b''
     for g in GROUPS:
         peak = max(np.percentile(atlas[g][full].max(1), 99.8), np.percentile(floor[g][inside].max(1), 99.8), np.percentile(field[g].reshape(-1, 3).max(1), 99))
         ranges[g] = float(math.ceil(peak * 4) / 4)
-        Image.fromarray(encode(atlas[g], ranges[g])).save(os.path.join(assets.OUT, f'light_{g}.webp'), quality=95, method=4)
-        Image.fromarray(encode(floor[g], ranges[g])).save(os.path.join(assets.OUT, f'floor_{g}.webp'), quality=95, method=4)
+        Image.fromarray(encode(atlas[g], ranges[g])).save(os.path.join(out, f'light_{g}.webp'), quality=95, method=4)
+        Image.fromarray(encode(floor[g], ranges[g])).save(os.path.join(out, f'floor_{g}.webp'), quality=95, method=4)
         blob += encode(field[g], ranges[g]).tobytes()
         stats[g] = dict(atlas_p50_p95_p99=[round(float(v), 3) for v in np.percentile(atlas[g][full] @ LUM, [50, 95, 99])],
                         floor_p50_p95=[round(float(v), 3) for v in np.percentile(floor[g][inside] @ LUM, [50, 95])],
                         field_mean_max=[round(float((field[g] @ LUM).mean()), 3), round(float((field[g] @ LUM).max()), 3)])
-    assert len(blob) == 36720
-    open(os.path.join(assets.OUT, 'field.bin'), 'wb').write(blob)
-    row = lambda z: int((z - FLOOR_MIN[1]) / 18 * 2048)
-    stats['floor_profile'] = {str(z): {g: round(float(floor[g][row(z), 128] @ LUM), 3) for g in GROUPS} for z in (1.0, -2.2, -3.9, -5.6, -7.3, -9.0, -14.5)}
+    nx, ny, nz = S.GRID['counts']
+    assert len(blob) == nx * ny * nz * 36
+    open(os.path.join(out, 'field.bin'), 'wb').write(blob)
+    W, H = S.FLOOR_RES
+    row = lambda z: int((z - S.FLOOR_MIN[1]) / (S.FLOOR_MAX[1] - S.FLOOR_MIN[1]) * H)
+    col = int((0 - S.FLOOR_MIN[0]) / (S.FLOOR_MAX[0] - S.FLOOR_MIN[0]) * W)
+    stats['floor_profile'] = {str(z): {g: round(float(floor[g][row(z), col] @ LUM), 3) for g in GROUPS} for z in S.PROFILE}
     say(json.dumps(stats), ranges)
 
     surface_mode(False)
-    burn(*GROUPS)
-    camera(EYE, LOOK, (1280, 720))
-    render(48, os.path.join(assets.CACHE, 'final.exr'))
-    a = read_exr(os.path.join(assets.CACHE, 'final.exr'))
-    exposure = pick_exposure(a)
-    save_jpg(tonemap(a, exposure), os.path.join(assets.ROOT, 'docs', 'bake-preview.jpg'))
-    say('preview exposure', exposure)
-    camera(EYE, LOOK, (640, 360))
-    burn('base')
-    render(32, os.path.join(assets.CACHE, 'pb.exr'))
-    save_jpg(tonemap(read_exr(os.path.join(assets.CACHE, 'pb.exr')), exposure), os.path.join(args.work, 'preview_base.jpg'))
+    docs = work if args.draft else os.path.join(assets.ROOT, 'docs')
+    a = shot(os.path.join(docs, S.PREVIEW), (1280, 720), 64 if not args.draft else 24, *GROUPS)
+    stats['regions'] = regions(a)
+    shot(os.path.join(work, 'preview_base.jpg'), (640, 360), 32, 'base')
+    figs = figures(S.FIGURES)
+    shot(os.path.join(work, 'figures.jpg'), (1280, 720), 32, *GROUPS)
+    for f in figs:
+        f.hide_render = True
 
+    MODE[0] = 'surface'
     burn(*GROUPS)
     cam = camera((0, 1.4, 1.0), (5, 1.4, 1.0), (1024, 512))
     cam.data.type = 'PANO'
     cam.data.panorama_type = 'EQUIRECTANGULAR'
-    render(32, os.path.join(assets.OUT, 'env.hdr'), 'HDR')
+    render(32, os.path.join(out, 'env.hdr'), 'HDR')
     say('env done')
 
-    tris = geo.write_glb(os.path.join(assets.OUT, 'world.glb'), meshes, tex, glow, GLOW_STRENGTH)
-    meta = {'range': ranges, 'power': POWER, 'grid': GRID, 'floor': {'min': list(FLOOR_MIN), 'max': list(FLOOR_MAX), 'tile': assets.FLOOR_TILE},
-            'lamps': [list(l) for l in S.LAMPS], 'exposure': exposure, 'samples': samples, 'resolution': args.size, 'triangles': tris, 'hash': script_hash()}
-    json.dump(meta, open(os.path.join(assets.OUT, 'bake.json'), 'w'), indent=1)
+    tris = geo.write_glb(os.path.join(out, 'world.glb'), meshes, tex, glow, S.GLOW_STRENGTH)
+    meta = {'range': ranges, 'power': POWER, 'grid': S.GRID, 'floor': {'min': list(S.FLOOR_MIN), 'max': list(S.FLOOR_MAX), 'tile': assets.SETS[S.NAME]['tile']},
+            'lamps': [[round(float(c), 3) for c in l] for l in S.LAMPS], 'exposure': exposure, 'samples': samples, 'resolution': args.size, 'triangles': tris, 'hash': script_hash()}
+    if SKY:
+        meta['sky'] = {'file': SKY['file'], 'yaw': SKY['yaw'], 'intensity': SKY['light']}
+        meta['exit'] = S.EXIT
+    json.dump(meta, open(os.path.join(out, 'bake.json'), 'w'), indent=1)
     report = dict(stats=stats, gains=GAIN, texels_per_metre=density, charts=len(rects), coverage=float(full.mean()), filled=filled,
-                  materials=len(meshes), seconds=time.time() - T0, credits=credits)
-    json.dump(report, open(os.path.join(args.work, 'report.json'), 'w'), indent=1)
+                  materials=len(meshes), seconds=time.time() - T0, credits=credits, sky_error=sky_err,
+                  sky_light=SKY['light'] if SKY else None, meta=meta)
+    json.dump(report, open(os.path.join(work, 'report.json'), 'w'), indent=1)
     print('REPORT ' + json.dumps(report), flush=True)
     say('done')
 

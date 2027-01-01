@@ -1,12 +1,15 @@
 import { createReporter, type Arcade } from './arcade.ts'
-import { createSound } from './audio.ts'
-import { arrange, autopilot, seek, type Director } from './debug.ts'
+import { createSound, type Knocks } from './audio.ts'
+import { arrange, finish, seek, type Director } from './debug.ts'
 import { createButton } from './input.ts'
 import { createClock } from './loop.ts'
-import type { SimEvent, World } from './sim/types.ts'
+import { pilot } from './sim/pilot.ts'
+import type { Cast, SimEvent, World } from './sim/types.ts'
 import { createWorld, retry, score, STEP, step } from './sim/world.ts'
+import { record } from './tape.ts'
 import { createHud, find } from './view/hud.ts'
 import type { Report } from './view/optics.ts'
+import { BODIES, GAITS } from './view/people.ts'
 import { createStage, type Layer } from './view/stage.ts'
 
 interface Hook extends Director {
@@ -14,6 +17,11 @@ interface Hook extends Director {
   report(): Report
   toggle(layer: Layer, on: boolean): void
   press(): void
+  grab(seconds: number, type?: string): string
+  strike(): void
+  feet(): number[]
+  listen(seconds: number): Promise<void>
+  heard(): Promise<string>
 }
 
 declare global {
@@ -25,12 +33,14 @@ declare global {
 
 const params = new URLSearchParams(location.search)
 const hud = createHud()
-const sound = createSound(params.has('mute'))
+const beat = (cast: Cast): ReturnType<Knocks> => BODIES[cast].clips.knock
+const sound = createSound(params.has('mute'), beat)
 const button = createButton()
 const clock = createClock()
 const canvas = find('#game', HTMLCanvasElement)
 let seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e9)
-let world = createWorld(seed)
+let world = createWorld(seed, GAITS)
+if (params.has('clean')) document.body.classList.add('clean')
 
 hud.setMuted(sound.muted())
 hud.mute.addEventListener('click', () => {
@@ -48,11 +58,13 @@ function padDown(): boolean {
 }
 
 async function boot(): Promise<void> {
-  const stage = await createStage(canvas, (share) => hud.loading(share))
-  stage.onDrip((x, z) => sound.drip(x, z))
+  const stage = await createStage(canvas, (share) => hud.loading(share), params.has('sprites'))
+  let tape: Awaited<ReturnType<typeof record>> | null = null
+  stage.onDrip((x, z) => (tape?.sound ?? sound).drip(x, z))
   let held = false
+  let stepped = false
   let paused = false
-  const auto = params.has('autoplay')
+  let auto = params.has('autoplay')
   const report = createReporter(() => (auto || params.has('debug') ? undefined : window.OWA))
   const pause = (on: boolean): void => {
     paused = on
@@ -70,14 +82,15 @@ async function boot(): Promise<void> {
       stage.handle(event, world)
       hud.handle(event, world)
       sound.handle(event, world)
+      tape?.sound.handle(event, world)
     }
   }
   const fresh = (): void => {
-    world = createWorld(++seed)
+    world = createWorld(++seed, GAITS)
     emit(step(world, true))
   }
   const tick = (): void => {
-    const press = button.consume() || (auto && autopilot(world))
+    const press = button.consume() || (auto && pilot(world, 0.9))
     if (press && world.phase === 'dead' && world.clock > 1) {
       retry(world)
       emit([{ type: 'leave' }])
@@ -89,6 +102,10 @@ async function boot(): Promise<void> {
       tick()
       stage.draw(world, 1, STEP, false)
     }
+  }
+  const jump = (): void => {
+    emit([{ type: 'leave' }])
+    run(0.1)
   }
 
   hud.go.addEventListener('click', () => {
@@ -109,7 +126,7 @@ async function boot(): Promise<void> {
       event.preventDefault()
       window.focus()
       sound.unlock()
-      if (world.phase === 'open') button.tap()
+      if (world.phase === 'open' || world.phase === 'exiting') button.tap()
     })
   window.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -135,13 +152,14 @@ async function boot(): Promise<void> {
   const frame = (now: number): void => {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
-    const still = held || paused
+    requestAnimationFrame(frame)
+    if (held && stepped) return
     if (!paused) button.pad(padDown())
+    const still = held || paused
     const blend = still ? 1 : clock.advance(dt, tick)
     hud.update(world)
     sound.update(world)
     stage.draw(world, blend, still ? 0 : dt)
-    requestAnimationFrame(frame)
   }
 
   if (params.has('debug'))
@@ -152,19 +170,54 @@ async function boot(): Promise<void> {
       press: () => button.tap(),
       hold(on) {
         held = on
+        stepped = false
       },
       advance: run,
+      frame(seconds) {
+        held = stepped = true
+        const steps = Math.max(1, Math.round(seconds / STEP))
+        for (let i = 0; i < steps; i++) {
+          tick()
+          stage.draw(world, 1, STEP, i === steps - 1)
+          tape?.roll(STEP)
+        }
+        tape?.sound.update(world)
+        hud.update(world)
+      },
+      grab(seconds, type = 'image/png') {
+        window.floodline?.frame(seconds)
+        return canvas.toDataURL(type, 0.95)
+      },
+      angle: (angle) => stage.direct(angle),
+      strike: () => stage.strike(),
+      feet: () => stage.feet(),
+      async listen(seconds) {
+        tape = await record(seconds, beat)
+      },
+      async heard() {
+        const done = tape
+        tape = null
+        return done ? done.cut() : ''
+      },
+      auto(on) {
+        auto = on
+      },
+      loaded: () => stage.lobby,
       skip(index) {
         seek(world, index)
-        emit([{ type: 'leave' }])
+        jump()
       },
-      stage(tell, z, cast) {
-        arrange(world, tell, cast)
-        emit([{ type: 'leave' }])
-        for (let i = 0; i < 1200; i++) {
+      finish(saved) {
+        finish(world, saved)
+        jump()
+      },
+      stage(staging) {
+        arrange(world, staging)
+        jump()
+        for (let i = 0; i < 1500 && !staging.closed; i++) {
           tick()
           stage.draw(world, 1, STEP, false)
-          if (world.visitors.some((v) => v.z >= z)) break
+          if (world.visitors.some((v) => v.state !== 'waiting' && v.z >= staging.z)) break
         }
       },
     }

@@ -1,0 +1,176 @@
+import { PerspectiveCamera, Vector3 } from 'three'
+import { approach, hash, mix, smooth, wobble } from '../math.ts'
+import type { Angle } from '../debug.ts'
+import type { World } from '../sim/types.ts'
+import { TRAVEL_TIME } from '../sim/world.ts'
+
+interface Shot {
+  x: number
+  y: number
+  z: number
+  aimX: number
+  aimY: number
+  fov: number
+}
+
+interface Director {
+  camera: PerspectiveCamera
+  frame(aspect: number): void
+  cut(index: number): void
+  snap(): void
+  jolt(amount: number): void
+  direct(angle: Angle | null): void
+  update(world: World, lead: Vector3 | null, dread: number, time: number, dt: number): void
+}
+
+const HOME: Shot = { x: 0.16, y: 1.32, z: 1.5, aimX: 0.14, aimY: 1.08, fov: 55 }
+const KEYS = ['x', 'y', 'z', 'aimX', 'aimY', 'fov'] as const
+
+export function createDirector(): Director {
+  const camera = new PerspectiveCamera(56, 1, 0.08, 60)
+  const now: Shot = { ...HOME }
+  const goal: Shot = { ...HOME }
+  const aim = new Vector3()
+  let base = 56
+  let narrow = false
+  let lean = 0
+  let lift = 0
+  let shake = 0
+  let bump = 0
+  let fresh = true
+  let scripted: Angle | null = null
+  let elapsed = 0
+  const tracked = new Vector3()
+
+  const settle = (rate: number, dt: number): void => {
+    for (const key of KEYS) {
+      const next = fresh ? goal[key] : approach(now[key], goal[key], rate, dt)
+      const rest = key === 'fov' ? 0.02 : 0.0006
+      now[key] = Math.abs(next - goal[key]) < rest ? goal[key] : next
+    }
+    fresh = false
+  }
+
+  return {
+    camera,
+    frame(aspect) {
+      const needed = (2 * Math.atan(Math.tan((22 * Math.PI) / 180) / aspect) * 180) / Math.PI
+      base = Math.min(74, Math.max(HOME.fov, needed))
+      narrow = aspect < 1
+      fresh = true
+    },
+    snap() {
+      fresh = true
+    },
+    cut(index) {
+      lean = index < 2 ? 0 : (hash(index, 3) - 0.5) * 0.24
+      lift = index < 2 ? 0 : (hash(index, 8) - 0.5) * 0.16
+    },
+    direct(angle) {
+      scripted = angle
+      elapsed = 0
+      fresh = true
+    },
+    jolt(amount) {
+      shake = Math.max(shake, amount)
+    },
+    update(world, lead, dread, time, dt) {
+      const { phase, clock } = world
+      if (scripted) {
+        elapsed += dt
+        const k = Math.min(1, elapsed / scripted.seconds)
+        const e = mix(k, smooth(0, 1, k), 0.5)
+        const [ax, ay, az] = scripted.from
+        const [bx, by, bz] = scripted.to
+        camera.position.set(mix(ax, bx, e), mix(ay, by, e), mix(az, bz, e))
+        aim.set(...scripted.look)
+        if (scripted.follow) {
+          if (lead) {
+            if (fresh) tracked.copy(lead)
+            tracked.lerp(lead, 1 - Math.exp(-6 * dt))
+          }
+          aim.add(tracked)
+          if (scripted.follow === 'ride') camera.position.add(tracked)
+        }
+        fresh = false
+        camera.lookAt(aim)
+        camera.fov = scripted.fov
+        camera.updateProjectionMatrix()
+        return
+      }
+      const homeX = narrow ? 0 : HOME.x
+      Object.assign(goal, HOME, {
+        x: homeX + lean * (narrow ? 0.4 : 1),
+        y: HOME.y + lift,
+        aimX: homeX - lean * 0.6,
+        aimY: narrow ? 0.8 : HOME.aimY,
+        fov: base,
+      })
+      let rate = 1.2
+
+      if (phase === 'title') {
+        goal.x = narrow ? 0 : 0.3
+        goal.y = 1.1
+        goal.z = narrow ? 1.2 : 0.2
+        goal.aimX = narrow ? 0 : -1.7
+        goal.aimY = narrow ? 0.6 : 1.25
+        goal.fov = base + 6
+      } else if (phase === 'travel' && !(world.index >= world.stops.length && clock > TRAVEL_TIME / 2)) {
+        goal.z = HOME.z + 0.35
+        goal.fov = base + 5
+        rate = 3
+      } else if (phase === 'opening' || phase === 'open') {
+        const tense = dread > 0.05 ? dread : 0
+        goal.z = HOME.z - tense * 0.4
+        goal.fov = base + tense * 2
+        if (lead && tense) goal.aimX += lead.x * 0.3
+        rate = tense ? 2.5 : 2.6
+      } else if (phase === 'closing' || phase === 'shut') {
+        goal.z = HOME.z + 0.3
+        goal.fov = base + 4
+        rate = 4
+      } else if (phase === 'caught' || phase === 'dead') {
+        goal.z = HOME.z + 0.3
+        goal.fov = base + 8
+        goal.aimX = goal.x
+        goal.aimY = goal.y - 0.4
+        rate = 8
+      } else if (phase === 'exiting' || phase === 'travel') {
+        const out = phase === 'travel' ? 0 : smooth(0, 12, clock)
+        goal.x = narrow ? -0.5 : -1.3
+        goal.y = 1.75
+        goal.z = mix(-0.4, -0.9, out)
+        goal.aimX = narrow ? 0.3 : 0.5
+        goal.aimY = 1.05
+        goal.fov = base + 3
+        rate = 1.6
+      } else if (phase === 'escaped') {
+        goal.x = narrow ? 0 : 0.3
+        goal.y = 1.45
+        goal.z = -1.2
+        goal.aimX = narrow ? 0 : -1.7
+        goal.aimY = narrow ? 0.4 : 1.3
+        goal.fov = base + 8
+        rate = 1.3
+      }
+      settle(rate, dt)
+
+      shake = shake < 0.01 ? 0 : approach(shake, 0, 5, dt)
+      const moving = phase === 'travel' ? Math.sin(Math.PI * Math.min(1, clock / TRAVEL_TIME)) : 0
+      bump = approach(bump, moving, 6, dt)
+      const jolt = shake * 0.014
+      camera.position.set(
+        now.x + wobble(time * 22, 1) * jolt,
+        now.y + wobble(time * 22, 2) * jolt + Math.sin(time * 18) * 0.0025 * bump,
+        now.z,
+      )
+      aim.set(now.aimX + wobble(time * 18, 4) * jolt * 2, now.aimY + wobble(time * 18, 5) * jolt * 2, -6)
+      camera.lookAt(aim)
+      if (jolt > 0) camera.rotateZ(wobble(time * 16, 3) * jolt * 0.4)
+      if (Math.abs(camera.fov - now.fov) > 1e-4) {
+        camera.fov = now.fov
+        camera.updateProjectionMatrix()
+      }
+    },
+  }
+}

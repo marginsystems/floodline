@@ -1,14 +1,24 @@
-export type Person = 'nurse' | 'clerk' | 'granny' | 'guard' | 'coat' | 'worker'
+export type Person = 'nurse' | 'clerk' | 'elder' | 'guard' | 'hoodie' | 'courier' | 'lady' | 'worker'
 export type Cast = Person | 'stalker'
 export type Tell = 'none' | 'twist' | 'neck' | 'stretch' | 'mirror' | 'hollow' | 'eyes' | 'stalker'
-export type Phase = 'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'escaped'
+export type Phase =
+  'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'exiting' | 'escaped'
 export type Mood = 'calm' | 'cold' | 'alarm' | 'dark'
+export type Gait = 'walk' | 'run' | 'creep'
+
+export interface Stride {
+  speed: number
+  cycle: number
+  steps?: readonly number[]
+}
+export type Gaits = Readonly<Record<Cast, Readonly<Record<Gait, Stride>>>>
 
 export interface Plan {
   cast: Cast
   tell: Tell
   delay: number
   speed: number
+  start: number
   lane: number
   revealAt: number
   running: boolean
@@ -21,17 +31,32 @@ export interface Stop {
   hint: string
 }
 
+export interface Rescue {
+  cast: Person
+  floor: number
+}
+
+export type VisitorState = 'waiting' | 'walking' | 'boarding' | 'aboard' | 'barred' | 'unseen' | 'leaving' | 'gone'
+
 export interface Visitor extends Plan {
   id: number
   x: number
   z: number
   lastX: number
   lastZ: number
+  yaw: number
+  lastYaw: number
+  velocity: number
+  gait: Gait
   age: number
   stride: number
+  lastStride: number
   shown: number
-  state: 'waiting' | 'walking' | 'boarding' | 'aboard' | 'barred' | 'unseen'
+  state: VisitorState
   since: number
+  fromX: number
+  along: number
+  halted: boolean
 }
 
 export interface World {
@@ -39,14 +64,15 @@ export interface World {
   seed: number
   phase: Phase
   clock: number
+  gaits: Gaits
   stops: Stop[]
   index: number
   floor: number
   door: number
   lastDoor: number
   visitors: Visitor[]
-  saved: Person[]
-  lost: Person[]
+  saved: Rescue[]
+  lost: Rescue[]
   barred: number
   retries: number
   total: number
@@ -65,7 +91,9 @@ export type SimEvent =
   | { type: 'close' }
   | { type: 'shut'; monsters: number; people: number }
   | { type: 'pound'; visitor: Visitor }
+  | { type: 'knock'; visitor: Visitor }
   | { type: 'leave' }
   | { type: 'caught'; visitor: Visitor }
   | { type: 'dead' }
+  | { type: 'ground' }
   | { type: 'escaped' }

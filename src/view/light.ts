@@ -1,54 +1,80 @@
-import { Color, Vector2, Vector3, Vector4, type IUniform, type Texture } from 'three'
+import { Color, Matrix4, Vector2, Vector3, Vector4, type IUniform, type Texture } from 'three'
 import type { BakeInfo } from './field.ts'
 
 export type Uniforms = Record<string, IUniform>
+type Slot<T> = { value: T }
+
+export const CASTERS = 8
 
 export interface Light {
   uniforms: Uniforms
-  baseGain: { value: number }
-  cabinGain: { value: number }
-  lamps: { value: Vector4 }
-  hallTint: { value: Color }
-  door: { value: number }
-  time: { value: number }
-  flash: { value: number }
-  beam: { value: number }
-  beamColor: { value: Color }
-  fog: { value: number }
-  fogColor: { value: Color }
-  mirrorPass: { value: number }
-  casters: { value: Vector4[] }
-  casterShape: { value: Vector4[] }
+  baseGain: Slot<number>
+  baseTint: Slot<Color>
+  cabinGain: Slot<number>
+  lamps: Slot<Vector4>
+  lampAt: Slot<Vector3[]>
+  hallTint: Slot<Color>
+  lampColor: Slot<Color>
+  door: Slot<number>
+  time: Slot<number>
+  flash: Slot<number>
+  beam: Slot<number>
+  beamColor: Slot<Color>
+  beamAt: Slot<Vector3>
+  key: Slot<number>
+  keyAt: Slot<Vector3>
+  fog: Slot<number>
+  fogColor: Slot<Color>
+  far: Slot<number>
+  mirrorPass: Slot<number>
+  casters: Slot<Vector4[]>
+  beamMatrix: Slot<Matrix4>
+  keyMatrix: Slot<Matrix4>
+  beamShadow: Slot<Texture | null>
+  keyShadow: Slot<Texture | null>
+  envMap: Slot<Texture | null>
+  use(info: BakeInfo, env: Texture): void
 }
 
-const BEAM_AT = new Vector3(0.25, 2.25, 0.9)
-
-export function createLight(info: BakeInfo): Light {
-  const light = {
+export function createLight(): Light {
+  const shared = {
     baseGain: { value: 1 },
+    baseTint: { value: new Color(1, 1, 1) },
     cabinGain: { value: 1 },
     lamps: { value: new Vector4(1, 1, 1, 1) },
+    lampAt: { value: [0, 1, 2, 3].map(() => new Vector3()) },
     hallTint: { value: new Color(1, 1, 1) },
+    lampColor: { value: new Color(1, 1, 1) },
     door: { value: 1 },
     time: { value: 0 },
     flash: { value: 0 },
     beam: { value: 0 },
-    beamColor: { value: new Color(1, 0.82, 0.6) },
-    fog: { value: 0.05 },
-    fogColor: { value: new Color(0.05, 0.07, 0.09) },
+    beamColor: { value: new Color(1, 0.84, 0.66) },
+    beamAt: { value: new Vector3(0.3, 2.3, 1.1) },
+    key: { value: 0 },
+    keyAt: { value: new Vector3(0, 2.7, -6) },
+    fog: { value: 0.04 },
+    fogColor: { value: new Color(0.04, 0.055, 0.07) },
+    far: { value: -15 },
     mirrorPass: { value: 0 },
-    casters: { value: [new Vector4(0, 0, 0, 0), new Vector4(0, 0, 0, 0)] },
-    casterShape: { value: [new Vector4(), new Vector4()] },
+    casters: { value: Array.from({ length: CASTERS }, () => new Vector4()) },
+    beamMatrix: { value: new Matrix4() },
+    keyMatrix: { value: new Matrix4() },
+    beamShadow: slot(null),
+    keyShadow: slot(null),
+    envMap: slot(null),
   }
-  const z = info.lamps.map((lamp) => lamp[2])
+  const ranges = { value: new Vector2(1, 1) }
+  const power = { value: 2.5 }
   return {
-    ...light,
-    uniforms: {
-      ...light,
-      ranges: { value: new Vector2(info.range.base, info.range.hall) },
-      power: { value: info.power },
-      lampZ: { value: new Vector4(z[0], z[1], z[2], z[3]) },
-      beamAt: { value: BEAM_AT },
+    ...shared,
+    uniforms: { ...shared, ranges, power },
+    use(info, env) {
+      ranges.value.set(info.range.base, info.range.hall)
+      power.value = info.power
+      shared.lampAt.value.forEach((at, i) => at.set(...(info.lamps[i] ?? [0, 2.7, -3 - i * 3])))
+      shared.far.value = info.exit
+      shared.envMap.value = env
     },
   }
 }
@@ -57,28 +83,30 @@ export function withLight(light: Light, extra: Uniforms): Uniforms {
   return { ...light.uniforms, ...extra }
 }
 
-export function slot(value: Texture | null): { value: Texture | null } {
+export function slot(value: Texture | null): Slot<Texture | null> {
   return { value }
 }
 
 export const COMMON = `
-uniform float baseGain, cabinGain, door, time, flash, beam, fog, power, mirrorPass;
-uniform vec4 lamps, lampZ;
-uniform vec3 hallTint, beamColor, fogColor, beamAt;
+uniform float baseGain, cabinGain, door, time, flash, beam, key, fog, power, mirrorPass, far;
+uniform vec4 lamps;
+uniform vec3 lampAt[4];
+uniform vec3 hallTint, lampColor, baseTint, beamColor, fogColor, beamAt, keyAt;
 uniform vec2 ranges;
-uniform vec4 casters[2];
-uniform vec4 casterShape[2];
+uniform vec4 casters[${CASTERS}];
 
-vec3 safe(vec3 c){ return (any(isnan(c)) || any(isinf(c))) ? vec3(0.) : clamp(c, 0., 40.); }
+vec3 safe(vec3 c){ return (any(isnan(c)) || any(isinf(c))) ? vec3(0.) : clamp(c, 0., 24.); }
+float luma(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p){
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + 1.), f.x), f.y);
 }
 float fbm(vec2 p){ return noise(p) * .55 + noise(p * 2.13 + 7.1) * .3 + noise(p * 4.37 + 3.3) * .15; }
+float resolved(float frequency, float footprint){ return 1. - smoothstep(.25, .6, frequency * footprint); }
 
 float lampGain(float z){
-  vec4 d = (vec4(z) - lampZ) / 1.7;
+  vec4 d = (vec4(z) - vec4(lampAt[0].z, lampAt[1].z, lampAt[2].z, lampAt[3].z)) / 1.7;
   vec4 w = exp(-d * d) + 1e-4;
   return dot(w, lamps) / dot(w, vec4(1.));
 }
@@ -88,15 +116,14 @@ vec3 hallLight(vec3 p){
   return hallTint * lampGain(p.z) * through;
 }
 vec3 baseLight(vec3 p){
-  float k = inside(p);
   float spill = mix(1., mix(.55, 1., door), smoothstep(-4., -.1, p.z));
-  return vec3(mix(baseGain * spill, cabinGain, k));
+  return mix(baseTint * baseGain * spill, vec3(cabinGain), inside(p));
 }
-vec3 decodeBase(vec3 c){ return pow(c, vec3(power)) * ranges.x; }
-vec3 decodeHall(vec3 c){ return pow(c, vec3(power)) * ranges.y; }
+vec3 decodeBase(vec3 c){ return pow(max(c, 0.), vec3(power)) * ranges.x; }
+vec3 decodeHall(vec3 c){ return pow(max(c, 0.), vec3(power)) * ranges.y; }
 
 vec3 stormLight(vec3 p){
-  float reach = exp(-max(p.z + 15., 0.) * .16) * mix(1., door, inside(p));
+  float reach = exp(-max(p.z - far, 0.) * .16) * mix(1., door, inside(p));
   return vec3(.55, .7, 1.) * flash * reach;
 }
 
@@ -105,10 +132,10 @@ float beamMask(vec3 p){
   float t = -beamAt.z / min(d.z, -1e-3);
   vec3 hit = beamAt + d * t;
   float gap = .62 * door;
-  float open = (1. - smoothstep(gap - .06, gap + .06, abs(hit.x))) * (1. - smoothstep(2.05, 2.2, hit.y));
-  float cone = smoothstep(.72, .97, dot(normalize(d), normalize(vec3(-.03, -.22, -1.))));
-  float fall = 1. / (1. + dot(d, d) * .09);
-  return mix(open, 1., step(beamAt.z - .9, p.z)) * cone * fall * beam;
+  float open = (1. - smoothstep(gap - .08, gap + .08, abs(hit.x))) * (1. - smoothstep(2., 2.2, hit.y));
+  float cone = smoothstep(.8, .985, dot(normalize(d), normalize(vec3(-.04, -.2, -1.))));
+  float fall = 1. / (1. + dot(d, d) * .07);
+  return mix(open, 1., smoothstep(-.05, .05, p.z)) * cone * fall * beam;
 }
 
 vec3 applyFog(vec3 c, vec3 p){
@@ -116,8 +143,7 @@ vec3 applyFog(vec3 c, vec3 p){
   float dist = length(p - eye);
   float outside = max(-p.z, 0.) / max(dist, 1e-3);
   float amount = 1. - exp(-fog * dist * min(outside * 1.15, 1.));
-  float glow = lampGain(p.z) * .5;
-  vec3 air = fogColor * baseGain + hallTint * glow * .012 + stormLight(p) * .25;
+  vec3 air = fogColor * baseTint * baseGain + hallTint * lampGain(p.z) * .006 + stormLight(p) * .25;
   return mix(c, air, amount);
 }
 `

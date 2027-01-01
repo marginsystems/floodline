@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { PEOPLE } from '../src/sim/route.ts'
+import sheets from '../src/generated/cast.json' with { type: 'json' }
 import { decodeField, emptyCube, readBakeInfo, sampleField, type Grid } from '../src/view/field.ts'
 import { isWet } from '../src/view/puddles.ts'
 
@@ -28,7 +28,7 @@ test('the shipped light field is lit along the whole walk', () => {
       `no base light at z=${z}`,
     )
   }
-  const under = sampleField(field.grid, field.hall, [0, 1.3, -2.2], emptyCube())
+  const under = sampleField(field.grid, field.hall, [info.lamps[0][0], 1.3, info.lamps[0][2]], emptyCube())
   assert.ok(under[7] > under[10], 'light under a lamp comes from above')
 })
 
@@ -42,9 +42,20 @@ test('the bake matches its scripts', () => {
   assert.equal(hash.digest('hex'), info.hash, 'run tools/bake/run.sh again')
 })
 
-test('every character has a sprite sheet', () => {
-  for (const name of [...PEOPLE, 'stalker'])
+test('every old sprite sheet is still there for comparison', () => {
+  for (const name of Object.keys(sheets))
     for (const end of ['', '_shape']) assert.ok(statSync(join(root, `public/cast/${name}${end}.png`)).size > 1000)
+})
+
+test('the lobby has a sky, an exit and the same bake as the corridor', () => {
+  const lobby = readBakeInfo(JSON.parse(readFileSync(join(root, 'public/lobby/bake.json'), 'utf8')))
+  assert.equal(lobby.hash, info.hash, 'run tools/bake/run.sh again')
+  assert.ok(lobby.sky && statSync(join(root, 'public/lobby', lobby.sky.file)).size > 100000)
+  assert.equal(lobby.lamps.length, 4)
+  assert.ok(lobby.exit < -5)
+  const field = decodeField(readFileSync(join(root, 'public/lobby/field.bin')), lobby)
+  const cube = sampleField(field.grid, field.base, [0, 1.3, -4], emptyCube())
+  assert.ok(cube.some((v) => v > 0.001))
 })
 
 test('water lies under the walk so reflections can be read', () => {

@@ -1,0 +1,155 @@
+# People
+
+Nine rigged and animated characters: eight residents and the stalker. The models and images are in `public/people/`, their measurements in `src/generated/people.json`. `docs/people.jpg` shows the cast mid-walk.
+
+![The cast mid-walk](people.jpg)
+
+## Rebuild
+
+Run on a Linux machine with 8 cores. The scripts need `curl`, `sudo apt-get` for a few system libraries, and network access to GitHub and Zenodo.
+
+```sh
+bash tools/people/run.sh                # the whole cast, portraits, contact sheet and verification
+bash tools/people/run.sh clerk nurse    # only these characters
+```
+
+Outputs land in `public/people/`, `src/generated/people.json`, `docs/people.jpg` and `work/people/<id>.json`, which holds the source and measurements of every clip. A partial rebuild keeps the other entries of `people.json`. It redraws the contact sheet only when the renders of all nine characters are in `work/people/`.
+
+`PEOPLE_CACHE` moves the download cache (default `/tmp/people-cache`). `PEOPLE_JOBS` sets how many characters build at once (default 5). `PEOPLE_OUT`, `PEOPLE_JSON`, `PEOPLE_SHEET` and `PEOPLE_WORK` redirect the outputs. Zenodo often answers with HTTP 429; the downloader waits and tries again.
+
+| Script in `tools/people/` | Purpose |
+| --- | --- |
+| `run.sh` | Runs `tools/bake/setup.sh`, the build, the renders and verification |
+| `fetch.py` | Downloads Rocketbox files at a pinned commit and single 100STYLE takes by HTTP range requests |
+| `source.py` | Reads FBX avatars and animations through Blender and parses BVH takes |
+| `kin.py`, `rig.py`, `body.py` | Rotation maths, the skeleton, two-bone IK and the skinned body |
+| `motion.py`, `feet.py` | Retargeting, loop search, loop closing, foot planting and drift measurement |
+| `pose.py`, `hands.py`, `clips.py` | Pose edits, finger poses and the shared makers of gaits, idles, knocks and lunges |
+| `model.py`, `props.py`, `carry.py`, `tailor.py` | Prop modelling, grips and carrying poses, the hoodie pocket |
+| `acts.py`, `acts_carry.py`, `acts_free.py` | The six clips of each resident |
+| `stalker.py`, `stalker_body.py`, `stalker_look.py` | The stalker's clips, proportions, skin, hair and rags |
+| `face.py`, `look.py`, `tex.py` | Morph targets, materials and the dread textures |
+| `mesh.py`, `glb.py`, `export.py` | The GLB writer and the measurements |
+| `cast.py`, `build.py` | The cast list and the build driver |
+| `render.py` | Cycles portraits and the contact sheet, rendered from the exported files |
+| `verify.py` | Reads the exported files and checks names, sizes, seams, speeds and foot contact |
+
+## Cast
+
+| Id | Rocketbox avatar | Height | Prop | GLB | Walk |
+| --- | --- | --- | --- | --- | --- |
+| `nurse` | `Professions/Medical_Female_01` | 1.74 m | clipboard | 1.29 MB | Brisk, purposeful, clipboard held against her chest with the left hand |
+| `clerk` | `Professions/Business_Male_02` | 1.82 m | briefcase | 1.32 MB | Tired commuter, briefcase in the right hand, leaning away from the weight |
+| `elder` | `Adults/Male_Adult_03` | 1.81 m | cane | 1.93 MB | Slow and stooped, cane in the right hand that plants with the left foot |
+| `guard` | `Professions/Security_Male_01` | 1.83 m | none | 1.11 MB | Heavy, wide, authoritative stride |
+| `hoodie` | `Adults/Male_Adult_18` | 1.81 m | none | 0.87 MB | Slouched, both hands in the front pocket |
+| `courier` | `Professions/Delivery_Male_01` | 1.81 m | parcel | 1.32 MB | Hurried, parcel in both hands in front of the body |
+| `lady` | `Adults/Female_Adult_14` | 1.74 m | handbag | 1.99 MB | Composed, slight hip sway, handbag in the left hand |
+| `worker` | `Professions/Construction_Male_02` | 1.84 m | none | 0.91 MB | Limping on the right leg, right hand on the ribs |
+| `stalker` | `Adults/Male_Adult_14` | 2.05 m | none | 1.64 MB | Gaunt creature with long limbs and neck, wet grey skin and rags |
+
+## Files
+
+- `<id>.glb`: one character with its meshes, skin and six clips. All files in `public/people/` take 13.1 MB.
+- `<id>_dread.webp`: 1024x1024 horror version of the head's base colour for each resident, with the same UVs. Load it with `flipY = false` and `colorSpace = SRGBColorSpace` before assigning it to `<id>_head`. The stalker has none.
+- `<id>_face.webp`: 192x240 portrait for the end screen.
+- `LICENSE-rocketbox.txt`: the MIT licence of Rocketbox.
+
+## Models
+
+Coordinates are Three.js metres with Y up. Characters face +Z, stand on y = 0 and are centred on x = 0, z = 0.
+
+The root node `Armature` has no transform. Every bone has an identity rotation in the rest pose, so bone axes equal model axes: +X is the character's left, +Y is up and +Z is forward. A positive rotation about X tips the spine or head forward. The rest pose is an A-pose.
+
+The 53 bones are `Hips`, `Spine`, `Spine1`, `Spine2`, `Neck`, `Head`, `Jaw`, then `Shoulder`, `Arm`, `ForeArm`, `Hand`, `UpLeg`, `Leg`, `Foot` and `ToeBase` with a `Left` or `Right` prefix, and three joints per finger named like `LeftHandIndex1`. Thighs hang from `Hips` and shoulders from `Spine2`. The weights of the other Rocketbox face bones went to `Head` and `Jaw`. `Jaw` is not animated; the mouth moves through morph targets.
+
+Each material is its own skinned mesh with the same name: `<id>_body`, `<id>_head`, `<id>_hair` when there are hair cards, and `<id>_prop` when there is a prop. Materials have 1024x1024 WebP base colour, normal and metallic-roughness maps (`EXT_texture_webp`). Roughness comes from the Rocketbox specular maps, lowered toward the feet for a damp look. Hair uses alpha masking. The guard's equipment and the worker's helmet are packed into the body texture. The stalker's hair and rags share `stalker_hair`.
+
+Props are modelled in code and skinned fully to one hand bone. They stay in the hand in every clip. During `knock` the courier carries the parcel under his right arm.
+
+There is no Draco or meshopt compression. Rotations are stored as normalised 16-bit integers, UVs as normalised 16-bit integers, skin weights as bytes and morph targets as sparse accessors, all of which core glTF allows.
+
+### Morph targets
+
+The head has three morph targets: `fear`, `scream` and `blink`. `scream` opens the jaw 28 degrees (36 on the stalker), well past the stock range. `blink` picks the stock eyelid shape and strength that covers the eyeball with the least movement and spreads the stretch over the lid. On `nurse` and `lady` the eyelashes belong to the hair mesh, which carries the same three targets. Set the influence on every mesh that has the name.
+
+## Clips
+
+Clips are sampled at 30 frames a second and play in place. Horizontal travel is removed; vertical bob and sideways sway remain. Every clip except `lunge` loops, with the last key equal to the first. `lunge` ends in a held pose, so play it with `LoopOnce` and `clampWhenFinished`.
+
+`walk`, `run` and `creep` each hold one stride of two steps and start when the left foot lands. To blend between them, keep their normalised times equal.
+
+`src/generated/people.json` holds for each character:
+
+- `height`: top of the mesh in the rest pose, in metres.
+- `sex`: `f` or `m`.
+- `eyes`: left and right eye centres in the local space of the `Head` bone.
+- `prop`: the name of the carried prop or `null`.
+- `clips`: `duration` in seconds. For locomotion, `speed` is the ground speed in m/s at which planted feet stay still, so set `timeScale` to the wanted speed divided by it. `steps` are the phases (0 to 1) where the left and then the right foot land. For `knock`, `hits` are the phases where the hand strikes.
+
+## How the motion is made
+
+- 100STYLE takes are searched for the straightest stride whose end pose best matches its start. The difference is spread over the loop.
+- To reach a target speed, part of the change goes into stride length and the rest into tempo. Several captured gaits are much slower than the game needs. Where stretching would look wrong, the upper body of the 100STYLE take is put on the legs of a Rocketbox walk.
+- Contact spans are found from sole height and sole speed. Inside each span the lowest sole points are locked to the ground and the leg follows by IK.
+- Idles are 3.5 to 5.5 seconds of a Rocketbox nervous idle whose ends match and whose torso stays mostly forward. Torso twist and arm travel are limited, and glances and breathing are added.
+- Knocks repeat one burst from `knock_door` with a longer, harder stroke. The clip is mirrored when the right hand is occupied.
+- Lunges and the stalker's idle are authored in code. The stalker's `walk` and `creep` are the same gait.
+
+## Measured results
+
+Speeds are in m/s. Captured speed is that of the source after scaling to the character's legs. Drift and slide are in millimetres and give the largest horizontal travel of the planted sole within one contact. Drift is measured by the build over its own contact spans. Slide is measured independently by `verify.py` on the skinned vertices of the exported file, whenever a sole vertex is within 2 mm of the floor. Frame numbers refer to the 60 fps BVH take.
+
+| Id | Clip | Source | Length | Speed | Captured speed | Steps | Drift | Slide |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `nurse` | `walk` | Rocketbox `f_walk_fast_01` | 1.00 s | 1.62 | 1.53 | 0, 0.533 | 0.9 | 0.4 |
+| `nurse` | `run` | Rocketbox `f_run_neutral_01` | 0.70 s | 3.26 | 2.77 | 0, 0.476 | 2.2 | 2.2 |
+| `nurse` | `creep` | Rocketbox `f_walk_neutral` + upper body of 100STYLE `Zombie_FW` | 1.27 s | 1.21 | 1.29 | 0, 0.474 | 1.8 | 1.5 |
+| `clerk` | `walk` | Rocketbox `m_walk_neutral` + upper body of 100STYLE `Depressed_FW` | 1.17 s | 1.12 | 1.40 | 0, 0.486 | 1.0 | 1.4 |
+| `clerk` | `run` | Rocketbox `m_run_neutral_01` | 0.70 s | 3.18 | 2.88 | 0, 0.476 | 0.9 | 1.1 |
+| `clerk` | `creep` | 100STYLE `Stiff_FW` (frames 793 to 859) | 0.93 s | 1.16 | 0.69 | 0, 0.5 | 0.5 | 1.5 |
+| `elder` | `walk` | 100STYLE `WalkingStickRight_FW` (frames 686 to 770) + upper body of 100STYLE `Old_FW` | 1.10 s | 0.91 | 0.84 | 0, 0.485 | 0.3 | 2.1 |
+| `elder` | `run` | Rocketbox `m_run_slow_01` | 0.73 s | 2.64 | 2.41 | 0, 0.455 | 2.0 | 1.6 |
+| `elder` | `creep` | 100STYLE `Morris_FW` (frames 652 to 726) | 1.20 s | 1.31 | 1.25 | 0, 0.5 | 0.9 | 1.5 |
+| `guard` | `walk` | 100STYLE `Heavyset_FW` (frames 818 to 896) | 1.17 s | 1.19 | 0.89 | 0, 0.514 | 1.8 | 1.5 |
+| `guard` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.33 | 3.08 | 0, 0.455 | 0.8 | 1.7 |
+| `guard` | `creep` | Rocketbox `m_walk_fast_01` + upper body of 100STYLE `Robot_FW` | 1.17 s | 1.25 | 1.50 | 0, 0.486 | 2.1 | 3.3 |
+| `hoodie` | `walk` | 100STYLE `HandsInPockets_FW` (frames 623 to 703) | 1.20 s | 1.16 | 0.95 | 0, 0.528 | 1.0 | 2.2 |
+| `hoodie` | `run` | Rocketbox `m_run_neutral_01` (mirrored) | 0.67 s | 3.49 | 2.88 | 0, 0.5 | 2.3 | 1.6 |
+| `hoodie` | `creep` | 100STYLE `BentForward_FW` (frames 599 to 663) | 1.00 s | 1.19 | 0.95 | 0, 0.5 | 0.4 | 0.7 |
+| `courier` | `walk` | 100STYLE `Rushed_FW` (frames 425 to 471) | 0.83 s | 1.77 | 2.07 | 0, 0.56 | 1.4 | 3.1 |
+| `courier` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.38 | 3.08 | 0, 0.455 | 1.3 | 1.4 |
+| `courier` | `creep` | 100STYLE `DragRightLeg_FW` (frames 871 to 953) | 0.97 s | 1.09 | 0.52 | 0, 0.517 | 0.9 | 1.4 |
+| `lady` | `walk` | Rocketbox `f_walk_self-assured` | 1.17 s | 1.24 | 1.15 | 0, 0.486 | 0.8 | 1.4 |
+| `lady` | `run` | Rocketbox `f_run_neutral` | 0.83 s | 3.16 | 3.16 | 0, 0.48 | 0.9 | 1.4 |
+| `lady` | `creep` | Rocketbox `f_walk_neutral_01` + upper body of 100STYLE `LeanBack_FW` | 1.23 s | 1.15 | 1.21 | 0, 0.486 | 0.4 | 2.9 |
+| `worker` | `walk` | 100STYLE `LimpRight_FW` (frames 611 to 673) | 0.93 s | 1.03 | 0.63 | 0, 0.643 | 0.6 | 0.8 |
+| `worker` | `run` | Rocketbox `m_run_injured` + left arm of Rocketbox `m_run_neutral` | 0.73 s | 2.88 | 3.45 | 0, 0.455 | 1.9 | 2.1 |
+| `worker` | `creep` | Rocketbox `m_walk_drunk` | 1.03 s | 1.21 | 0.79 | 0, 0.484 | 1.3 | 1.9 |
+| `stalker` | `walk` | 100STYLE `LimpLeft_FW` (frames 5368 to 5442) | 1.07 s | 1.25 | 0.68 | 0, 0.375 | 0.8 | 2.5 |
+| `stalker` | `run` | Rocketbox `m_run_neutral_01` | 0.80 s | 3.57 | 3.39 | 0, 0.5 | 1.0 | 1.4 |
+| `stalker` | `creep` | 100STYLE `LimpLeft_FW` (frames 5368 to 5442) | 1.07 s | 1.25 | 0.68 | 0, 0.375 | 0.8 | 2.5 |
+
+The worst drift is 2.3 mm and the worst slide 3.3 mm. In a separate check in Three.js 0.180 that follows a single sole vertex, the worst slide was 4.3 mm and no vertex went more than 4.1 mm below the floor. Feet in `idle` and `knock` are locked in place. No prop entered the legs in any measured clip.
+
+| Id | `idle` | `knock` | `lunge` |
+| --- | --- | --- | --- |
+| `nurse` | Rocketbox `f_idle_nervous_02`, 3.5 s | Rocketbox `f_knock_door`, 1.9 s, 4 hits | 1.0 s |
+| `clerk` | Rocketbox `m_idle_nervous_01`, 4.0 s | Rocketbox `m_knock_door` (mirrored), 2.0 s, 6 hits | 1.0 s |
+| `elder` | Rocketbox `m_idle_nervous_01`, 4.5 s | Rocketbox `m_knock_door` (mirrored), 2.3 s, 6 hits | 1.1 s |
+| `guard` | Rocketbox `m_idle_nervous_02`, 3.5 s | Rocketbox `m_knock_door`, 2.2 s, 6 hits | 1.0 s |
+| `hoodie` | Rocketbox `m_idle_nervous_02`, 3.5 s | Rocketbox `m_knock_door`, 2.3 s, 6 hits | 0.9 s |
+| `courier` | Rocketbox `m_idle_nervous_03`, 3.5 s | Rocketbox `m_knock_door` (mirrored), 2.0 s, 6 hits | 1.0 s |
+| `lady` | Rocketbox `f_idle_nervous_01`, 3.5 s | Rocketbox `f_knock_door`, 1.9 s, 4 hits | 1.0 s |
+| `worker` | Rocketbox `m_idle_nervous_03`, 3.5 s | Rocketbox `m_knock_door` (mirrored), 2.1 s, 6 hits | 1.0 s |
+| `stalker` | authored, 5.0 s | Rocketbox `m_knock_door` with an authored arm, 2.1 s, 4 hits | 1.0 s |
+
+Every `lunge` is authored. Characters with a prop keep hold of it and thrust it forward too.
+
+## Credits
+
+Bodies, faces, textures and the Rocketbox clips come from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) at commit `0943055db6ec570bcef9f2c8b41c9e5467c808f9`, Copyright (c) 2020 Microsoft, under the MIT licence in `public/people/LICENSE-rocketbox.txt`.
+
+Motion capture from the [100STYLE dataset](https://doi.org/10.5281/zenodo.8127870) by Ian Mason, Sebastian Starke and Taku Komura, "Real-Time Style Modelling of Human Locomotion via Feature-Wise Transformations and Local Motion Phases" (2022), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Takes used: BentForward, Depressed, DragRightLeg, HandsInPockets, Heavyset, LeanBack, LimpLeft, LimpRight, Morris, Old, Robot, Rushed, Stiff, WalkingStickRight, Zombie. They were cut to single strides, retargeted, retimed and edited.
+
+Props, their textures, the hoodie pocket, the stalker's hair and rags, the dread textures and the authored clips were made for this game by `tools/people/`.

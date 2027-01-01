@@ -1,3 +1,4 @@
+import hashlib
 import json
 import math
 import struct
@@ -38,6 +39,8 @@ class Part:
         self.p, self.n, self.uv, self.l = (np.asarray(a, F) for a in (p, n, uv, l))
         self.f = np.asarray(f, np.int64).reshape(-1, 3)
         self.density = density
+        self.chart = None
+        self.back = False
         a, b, c = (self.p[self.f[:, i]] for i in range(3))
         g = np.cross(b - a, c - a)
         keep = np.linalg.norm(g, axis=1) > 1e-12
@@ -75,15 +78,36 @@ def planar_uv(part, offset=(0, 0)):
     return part
 
 
-def box(lo, hi, skip='', bevel=0.0):
+def grid_faces(nu, nv, off=0):
+    i, j = np.meshgrid(np.arange(nu), np.arange(nv))
+    k = (j * (nu + 1) + i).ravel() + off
+    w = nu + 1
+    return np.concatenate([np.stack([k, k + 1, k + w + 1], 1), np.stack([k, k + w + 1, k + w], 1)])
+
+
+def box(lo, hi, skip='', bevel=0.0, seg=1):
     lo, hi = np.minimum(lo, hi).astype(F), np.maximum(lo, hi).astype(F)
     size = hi - lo
     parts = []
-    b = min(bevel, size.min() * 0.3)
+    b = min(bevel, size.min() * 0.45)
+    has = {(ax, s): ('xyz'[ax] if s < 0 else 'XYZ'[ax]) not in skip for ax in range(3) for s in (-1, 1)}
+
+    def stops(ax, length, sign):
+        first, last = (-sign, sign)
+        out = []
+        if has[(ax, first)] and b > 1e-5:
+            out += [(b * (1 - math.cos(t)), first, t) for t in np.linspace(math.pi / 4, 0, seg + 1)]
+        else:
+            out.append((0.0, 0, 0.0))
+        if has[(ax, last)] and b > 1e-5:
+            out += [(length - b * (1 - math.cos(t)), last, t) for t in np.linspace(0, math.pi / 4, seg + 1)]
+        else:
+            out.append((length, 0, 0.0))
+        return out
+
     for ax in range(3):
         for s in (-1, 1):
-            key = 'xyz'[ax] if s < 0 else 'XYZ'[ax]
-            if key in skip:
+            if not has[(ax, s)]:
                 continue
             ua, va = [(2, 1), (0, 2), (0, 1)][ax]
             o = lo.copy()
@@ -96,30 +120,121 @@ def box(lo, hi, skip='', bevel=0.0):
             if b <= 1e-5:
                 parts.append(sheet(o, du, dv))
                 continue
-            lu, lv = np.linalg.norm(du), np.linalg.norm(dv)
+            lu, lv = size[ua], size[va]
+            su, sv = int(np.sign(du[ua])), int(np.sign(dv[va]))
+            us, vs = stops(ua, lu, su), stops(va, lv, sv)
+            n = np.zeros(3)
+            n[ax] = s
             eu, ev = du / lu, dv / lv
-            n = np.cross(eu, ev)
-            us, vs = [0, b, lu - b, lu], [0, b, lv - b, lv]
             P, N, L = [], [], []
-            for j, v in enumerate(vs):
-                for i, u in enumerate(us):
-                    iu, iv = (-1 if i == 0 else 1 if i == 3 else 0), (-1 if j == 0 else 1 if j == 3 else 0)
-                    q = o + eu * u + ev * v
-                    nn = n.copy()
-                    if iu or iv:
-                        q = q - (n + eu * iu + ev * iv) * b * 0.4
-                        nn = n + eu * iu + ev * iv
-                        nn = nn / np.linalg.norm(nn)
-                    P.append(q)
-                    N.append(nn)
+            for v, iv, tv in vs:
+                for u, iu, tu in us:
+                    d = n + eu * (iu * su) * math.tan(tu) + ev * (iv * sv) * math.tan(tv)
+                    d = d / np.linalg.norm(d)
+                    c = o + eu * u + ev * v
+                    if iu:
+                        c = c - eu * (iu * su) * (b * math.cos(tu))
+                    if iv:
+                        c = c - ev * (iv * sv) * (b * math.cos(tv))
+                    P.append(c - n * b + d * b)
+                    N.append(d)
                     L.append((u, v))
-            f = []
-            for j in range(3):
-                for i in range(3):
-                    k = j * 4 + i
-                    f += [(k, k + 1, k + 5), (k, k + 5, k + 4)]
-            parts.append(Part(P, N, L, L, f))
+            parts.append(Part(P, N, L, L, grid_faces(len(us) - 1, len(vs) - 1)))
     return parts
+
+
+def sweep(profile, path, up=(0, 1, 0), closed=False, caps=False, hard=0.6, loop=False):
+    q = np.asarray(profile, F)
+    path = np.asarray(path, F)
+    up = np.asarray(up, F)
+    if loop:
+        q = np.concatenate([q, q[:1]])
+    if closed:
+        path = np.concatenate([path, path[:1]])
+    seg = np.diff(path, axis=0)
+    ln = np.linalg.norm(seg, axis=1)
+    seg = seg / ln[:, None]
+    side = np.cross(seg, up)
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    m = len(path)
+    mit = np.zeros((m, 3))
+    for i in range(m):
+        a = side[i - 1] if i > 0 else (side[-1] if closed else side[0])
+        c = side[i] if i < m - 1 else (side[0] if closed else side[-1])
+        v = a + c
+        v /= np.linalg.norm(v)
+        mit[i] = v / max(v @ a, 0.3)
+    along = np.concatenate([[0], np.cumsum(ln)])
+    d = np.diff(q, axis=0)
+    dl = np.linalg.norm(d, axis=1)
+    nr = np.stack([d[:, 1], -d[:, 0]], 1) / dl[:, None]
+    run = np.concatenate([[0], np.cumsum(dl)])
+    cut = [True] + [nr[i - 1] @ nr[i] < hard for i in range(1, len(d))] + [True]
+    bend_at = [0] + [i for i in range(1, m - 1) if seg[i - 1] @ seg[i] < 0.8] + [m - 1]
+    parts = []
+    start = 0
+    for end in range(1, len(q)):
+        if not cut[end]:
+            continue
+        for i0, i1 in zip(bend_at[:-1], bend_at[1:]):
+            P, N, L = [], [], []
+            for i in range(i0, i1 + 1):
+                sdir = side[i0] if i == i0 else side[i1 - 1] if i == i1 else mit[i] / np.linalg.norm(mit[i])
+                for j in range(start, end + 1):
+                    nn = nr[j] if j == start else nr[j - 1] if j == end else nr[j - 1] + nr[j]
+                    nn = nn / np.linalg.norm(nn)
+                    P.append(path[i] + mit[i] * q[j, 0] + up * q[j, 1])
+                    N.append(sdir * nn[0] + up * nn[1])
+                    L.append((along[i], run[j] - run[start]))
+            parts.append(Part(P, N, L, L, grid_faces(end - start, i1 - i0)))
+        start = end
+    if caps and not closed:
+        ring = q[:-1] if loop else q
+        for i, s in ((0, -1), (m - 1, 1)):
+            P = path[i] + mit[i] * ring[:, :1] + up * ring[:, 1:]
+            parts.append(Part(P, np.tile(seg[min(i, m - 2)] * s, (len(P), 1)), ring - ring.min(0), ring - ring.min(0), triangulate(ring)))
+    return parts
+
+
+def triangulate(poly):
+    q = np.asarray(poly, F)
+    idx = list(range(len(q)))
+    area = sum(q[i, 0] * q[(i + 1) % len(q), 1] - q[(i + 1) % len(q), 0] * q[i, 1] for i in idx)
+    if area < 0:
+        idx.reverse()
+    cr = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    out = []
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        for k in range(len(idx)):
+            a, b, c = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            if cr(q[a], q[b], q[c]) <= 1e-12:
+                continue
+            if any(cr(q[a], q[b], q[o]) >= 0 and cr(q[b], q[c], q[o]) >= 0 and cr(q[c], q[a], q[o]) >= 0 for o in idx if o not in (a, b, c)):
+                continue
+            out.append((a, b, c))
+            idx.pop(k)
+            break
+        else:
+            break
+    if len(idx) == 3:
+        out.append(tuple(idx))
+    return np.array(out, np.int64).reshape(-1, 3)
+
+
+def rounded(points, r, steps=2):
+    q = [np.asarray(p, F) for p in points]
+    out = [q[0]]
+    for i in range(1, len(q) - 1):
+        a, b, c = q[i - 1], q[i], q[i + 1]
+        u, v = a - b, c - b
+        lu, lv = np.linalg.norm(u), np.linalg.norm(v)
+        t = min(r, lu * 0.45, lv * 0.45)
+        u, v = u / lu, v / lv
+        for s in np.linspace(0, 1, steps + 1):
+            out.append((1 - s) ** 2 * (b + u * t) + 2 * s * (1 - s) * b + s * s * (b + v * t))
+    return np.array(out + [q[-1]])
 
 
 def lathe(profile, seg=16, arc=1.0):
@@ -255,6 +370,9 @@ class World:
         self.lights = []
         self.rng = np.random.default_rng(3)
         self.frame = (np.zeros(3), np.eye(3))
+        self.models = {}
+        self.credits = {}
+        self.lane = 0.0
 
     def add(self, mat, parts, density=1.0, world_uv=False, jitter=True):
         if isinstance(parts, Part):
@@ -280,18 +398,32 @@ class World:
         c = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) @ R.T + at
         self.solids.append((c.min(0), c.max(0)))
 
-    def light(self, group, kind, at, color, watts, size=0.1, look=None, rect=None, spread=180):
-        self.lights.append(dict(group=group, kind=kind, at=at, color=color, watts=watts, size=size, look=look, rect=rect, spread=spread))
+    def light(self, group, kind, at, color, watts, size=0.1, look=None, rect=None, spread=180, **extra):
+        self.lights.append(dict(group=group, kind=kind, at=at, color=color, watts=watts, size=size, look=look, rect=rect, spread=spread, **extra))
 
 
 def pack(world, tiles, size=2048, pad=4, least=4):
-    charts = [p for m, ps in world.parts.items() if not m.startswith('lamp_') for p in ps]
+    groups = []
+    shared = {}
+    for m, ps in world.parts.items():
+        if m.startswith('lamp_'):
+            continue
+        for p in ps:
+            if p.chart is None:
+                groups.append([p])
+            else:
+                if p.chart not in shared:
+                    shared[p.chart] = []
+                    groups.append(shared[p.chart])
+                shared[p.chart].append(p)
     ext = []
-    for p in charts:
-        p.l = p.l - p.l.min(0)
-        ext.append(p.l.max(0))
+    for g in groups:
+        lo = np.min([p.l.min(0) for p in g], 0)
+        for p in g:
+            p.l = p.l - lo
+        ext.append(np.max([p.l.max(0) for p in g], 0))
     ext = np.array(ext)
-    dens = np.array([p.density for p in charts])
+    dens = np.array([g[0].density for g in groups])
 
     def attempt(scale):
         dims = np.maximum(least, np.ceil(ext * (dens * scale)[:, None])).astype(int)
@@ -317,7 +449,7 @@ def pack(world, tiles, size=2048, pad=4, least=4):
                 top += h[i]
         return dims, swap, pos
 
-    lo, hi = 10.0, 400.0
+    lo, hi = 5.0, 400.0
     best = None
     for _ in range(14):
         mid = (lo + hi) / 2
@@ -328,32 +460,46 @@ def pack(world, tiles, size=2048, pad=4, least=4):
             lo, best = mid, r
     dims, swap, pos = best
     rects = []
-    for i, p in enumerate(charts):
-        t = p.l / np.maximum(ext[i], 1e-6) * (dims[i] - 1)
-        d = dims[i]
-        if swap[i]:
-            t, d = t[:, ::-1], d[::-1]
+    for i, g in enumerate(groups):
         x, y = pos[i] + pad
-        p.l = (np.array([x, y]) + 0.5 + t) / size
+        d = dims[i][::-1] if swap[i] else dims[i]
+        for p in g:
+            t = p.l / np.maximum(ext[i], 1e-6) * (dims[i] - 1)
+            if swap[i]:
+                t = t[:, ::-1]
+            p.l = (np.array([x, y]) + 0.5 + t) / size
         rects.append((int(x), int(y), int(d[0]), int(d[1])))
     meshes = {}
     for m, ps in world.parts.items():
         tile = np.array(tiles.get(m, (1, 1)))
-        off, fs = 0, []
+        off, fs, backs = 0, [], []
         for p in ps:
             fs.append(p.f + off)
+            if p.back:
+                backs.append(p.f + off)
             off += len(p.p)
         uv = np.concatenate([p.uv for p in ps]) / tile
         meshes[m] = dict(p=np.concatenate([p.p for p in ps]), n=np.concatenate([p.n for p in ps]),
                          uv=np.stack([uv[:, 0], 1 - uv[:, 1]], 1),
                          l=np.concatenate([p.l for p in ps]) if not m.startswith('lamp_') else np.zeros((off, 2)),
-                         f=np.concatenate(fs))
+                         f=np.concatenate(fs), back=np.concatenate(backs) if backs else np.zeros((0, 3), np.int64))
     return meshes, rects, lo
+
+
+def with_backs(m):
+    if not len(m.get('back', ())):
+        return m
+    used, inv = np.unique(m['back'], return_inverse=True)
+    out = {k: np.concatenate([m[k], m[k][used]]) for k in ('p', 'n', 'uv', 'l')}
+    out['n'][len(m['n']):] *= -1
+    out['f'] = np.concatenate([m['f'], inv.reshape(-1, 3)[:, ::-1] + len(m['p'])])
+    return out
 
 
 def write_glb(path, meshes, tex, glow, strength):
     blob = bytearray()
     views, acc, gm, nodes, mats, images, textures = [], [], [], [], [], [], []
+    seen = {}
 
     def view(data, target=None):
         while len(blob) % 4:
@@ -372,12 +518,18 @@ def write_glb(path, meshes, tex, glow, strength):
         return len(acc) - 1
 
     def image(file, name):
-        images.append(dict(name=name, mimeType='image/jpeg', bufferView=view(open(file, 'rb').read())))
+        data = open(file, 'rb').read()
+        key = hashlib.md5(data).hexdigest()
+        if key in seen:
+            return dict(index=seen[key])
+        images.append(dict(name=name, mimeType='image/jpeg', bufferView=view(data)))
         textures.append(dict(source=len(images) - 1, sampler=0))
-        return dict(index=len(textures) - 1)
+        seen[key] = len(textures) - 1
+        return dict(index=seen[key])
 
     tris = 0
     for name, m in meshes.items():
+        m = with_backs(m)
         if name in glow:
             t = image(glow[name], name)
             mat = dict(name=name, pbrMetallicRoughness=dict(baseColorTexture=t, baseColorFactor=[0.2, 0.2, 0.2, 1], metallicFactor=0, roughnessFactor=0.4),
@@ -389,8 +541,10 @@ def write_glb(path, meshes, tex, glow, strength):
                                                             metallicRoughnessTexture=image(d['arm'], name + '_arm'),
                                                             metallicFactor=1, roughnessFactor=1),
                        normalTexture=image(d['nor'], name + '_nor'))
+            if d.get('model'):
+                mat['extras'] = dict(model=d['model'])
         mats.append(mat)
-        n = m['n'] / np.linalg.norm(m['n'], axis=1, keepdims=True)
+        n = m['n'] / np.maximum(np.linalg.norm(m['n'], axis=1, keepdims=True), 1e-9)
         attrs = dict(POSITION=accessor(m['p'], 'VEC3'), NORMAL=accessor(n, 'VEC3'), TEXCOORD_0=accessor(m['uv'], 'VEC2'), TEXCOORD_1=accessor(m['l'], 'VEC2'))
         idx = np.ascontiguousarray(m['f'].ravel(), np.uint32)
         acc.append(dict(bufferView=view(idx.tobytes(), 34963), componentType=5125, count=len(idx), type='SCALAR'))

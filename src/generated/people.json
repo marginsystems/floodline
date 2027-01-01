@@ -1,0 +1,155 @@
+{
+  "nurse": {
+    "height": 1.736,
+    "sex": "f",
+    "eyes": [
+      [0.0301, 0.0902, 0.0853],
+      [-0.0301, 0.0902, 0.0853]
+    ],
+    "prop": "clipboard",
+    "clips": {
+      "walk": { "duration": 1.0, "speed": 1.617, "steps": [0.0, 0.533] },
+      "run": { "duration": 0.7, "speed": 3.258, "steps": [0.0, 0.476] },
+      "idle": { "duration": 3.5333 },
+      "knock": { "duration": 1.8667, "hits": [0.107, 0.232, 0.607, 0.732] },
+      "creep": { "duration": 1.2667, "speed": 1.214, "steps": [0.0, 0.474] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "clerk": {
+    "height": 1.822,
+    "sex": "m",
+    "eyes": [
+      [0.032, 0.0991, 0.0859],
+      [-0.032, 0.0991, 0.0859]
+    ],
+    "prop": "briefcase",
+    "clips": {
+      "walk": { "duration": 1.1667, "speed": 1.12, "steps": [0.0, 0.486] },
+      "run": { "duration": 0.7, "speed": 3.18, "steps": [0.0, 0.476] },
+      "idle": { "duration": 3.9667 },
+      "knock": { "duration": 2.0, "hits": [0.05, 0.15, 0.267, 0.55, 0.65, 0.767] },
+      "creep": { "duration": 0.9333, "speed": 1.163, "steps": [0.0, 0.5] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "elder": {
+    "height": 1.806,
+    "sex": "m",
+    "eyes": [
+      [0.032, 0.0991, 0.0859],
+      [-0.032, 0.0991, 0.0859]
+    ],
+    "prop": "cane",
+    "clips": {
+      "walk": { "duration": 1.1, "speed": 0.909, "steps": [0.0, 0.485] },
+      "run": { "duration": 0.7333, "speed": 2.642, "steps": [0.0, 0.455] },
+      "idle": { "duration": 4.5333 },
+      "knock": { "duration": 2.3333, "hits": [0.043, 0.171, 0.286, 0.543, 0.671, 0.786] },
+      "creep": { "duration": 1.2, "speed": 1.312, "steps": [0.0, 0.5] },
+      "lunge": { "duration": 1.1 }
+    }
+  },
+  "guard": {
+    "height": 1.831,
+    "sex": "m",
+    "eyes": [
+      [0.032, 0.0991, 0.0859],
+      [-0.032, 0.0991, 0.0859]
+    ],
+    "prop": null,
+    "clips": {
+      "walk": { "duration": 1.1667, "speed": 1.187, "steps": [0.0, 0.514] },
+      "run": { "duration": 0.7333, "speed": 3.33, "steps": [0.0, 0.455] },
+      "idle": { "duration": 3.5 },
+      "knock": { "duration": 2.2, "hits": [0.045, 0.167, 0.288, 0.545, 0.667, 0.788] },
+      "creep": { "duration": 1.1667, "speed": 1.25, "steps": [0.0, 0.486] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "hoodie": {
+    "height": 1.813,
+    "sex": "m",
+    "eyes": [
+      [0.032, 0.0991, 0.0859],
+      [-0.032, 0.0991, 0.0859]
+    ],
+    "prop": null,
+    "clips": {
+      "walk": { "duration": 1.2, "speed": 1.159, "steps": [0.0, 0.528] },
+      "run": { "duration": 0.6667, "speed": 3.492, "steps": [0.0, 0.5] },
+      "idle": { "duration": 3.5 },
+      "knock": { "duration": 2.2667, "hits": [0.044, 0.132, 0.235, 0.544, 0.632, 0.735] },
+      "creep": { "duration": 1.0, "speed": 1.194, "steps": [0.0, 0.5] },
+      "lunge": { "duration": 0.9 }
+    }
+  },
+  "courier": {
+    "height": 1.815,
+    "sex": "m",
+    "eyes": [
+      [0.032, 0.0991, 0.0859],
+      [-0.032, 0.0991, 0.0859]
+    ],
+    "prop": "parcel",
+    "clips": {
+      "walk": { "duration": 0.8333, "speed": 1.775, "steps": [0.0, 0.56] },
+      "run": { "duration": 0.7333, "speed": 3.38, "steps": [0.0, 0.455] },
+      "idle": { "duration": 3.5 },
+      "knock": { "duration": 2.0, "hits": [0.05, 0.15, 0.267, 0.55, 0.65, 0.767] },
+      "creep": { "duration": 0.9667, "speed": 1.095, "steps": [0.0, 0.517] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "lady": {
+    "height": 1.739,
+    "sex": "f",
+    "eyes": [
+      [0.03, 0.0903, 0.0852],
+      [-0.03, 0.0903, 0.0852]
+    ],
+    "prop": "handbag",
+    "clips": {
+      "walk": { "duration": 1.1667, "speed": 1.235, "steps": [0.0, 0.486] },
+      "run": { "duration": 0.8333, "speed": 3.157, "steps": [0.0, 0.48] },
+      "idle": { "duration": 3.5 },
+      "knock": { "duration": 1.8667, "hits": [0.107, 0.232, 0.607, 0.732] },
+      "creep": { "duration": 1.2333, "speed": 1.15, "steps": [0.0, 0.486] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "worker": {
+    "height": 1.841,
+    "sex": "m",
+    "eyes": [
+      [0.0321, 0.0991, 0.0859],
+      [-0.0321, 0.0991, 0.0859]
+    ],
+    "prop": null,
+    "clips": {
+      "walk": { "duration": 0.9333, "speed": 1.033, "steps": [0.0, 0.643] },
+      "run": { "duration": 0.7333, "speed": 2.876, "steps": [0.0, 0.455] },
+      "idle": { "duration": 3.5333 },
+      "knock": { "duration": 2.1333, "hits": [0.047, 0.156, 0.266, 0.547, 0.656, 0.766] },
+      "creep": { "duration": 1.0333, "speed": 1.213, "steps": [0.0, 0.484] },
+      "lunge": { "duration": 1.0 }
+    }
+  },
+  "stalker": {
+    "height": 2.05,
+    "sex": "m",
+    "eyes": [
+      [0.0282, 0.1046, 0.0818],
+      [-0.0282, 0.1046, 0.0818]
+    ],
+    "prop": null,
+    "clips": {
+      "walk": { "duration": 1.0667, "speed": 1.254, "steps": [0.0, 0.375] },
+      "run": { "duration": 0.8, "speed": 3.574, "steps": [0.0, 0.5] },
+      "idle": { "duration": 5.0 },
+      "knock": { "duration": 2.0667, "hits": [0.065, 0.226, 0.565, 0.726] },
+      "creep": { "duration": 1.0667, "speed": 1.254, "steps": [0.0, 0.375] },
+      "lunge": { "duration": 1.0 }
+    }
+  }
+}

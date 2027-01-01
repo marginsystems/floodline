@@ -1,6 +1,6 @@
 # Floodline, for agents
 
-A one-button horror game. The player stands in an elevator with a fixed camera and rides down a storm-hit tower. Residents and things that imitate them walk out of the dark. Doing nothing lets them in; one press shuts the doors. Three.js, Vite, strict TypeScript, no framework. Read this file first, then the notes in `docs` on the part you change.
+A one-button horror game. The player stands in an elevator and rides down a storm-hit tower one floor at a time. Residents and things that imitate them walk out of the dark. Doing nothing lets them in; one press shuts the doors. Three.js, Vite, strict TypeScript, no framework. Read this file first, then the notes in `docs` on the part you change.
 
 ## Commands
 
@@ -10,29 +10,37 @@ A one-button horror game. The player stands in an elevator with a fixed camera a
 | `npm run check` | types, lint, file rules, unused code, copied code, format, tests, build and its size. It passes before every pull request, and CI runs the same command |
 | `npm run format` | puts every file in shape |
 | `node --test test/world.test.ts` | one test file |
-| `npm run build && node tools/capture.ts shots [flow\|live\|cast\|layers\|end\|phone\|quick]` | muted screenshots of the built game. `bash tools/browser-setup.sh` installs the browser on Linux |
+| `npm run build && node tools/capture.ts shots [flow,cast,moods,tells,layers,end,phone,quick] [1280x720]` | muted screenshots of the built game. `bash tools/browser-setup.sh` installs the browser on Linux |
+| `node tools/ride.ts` | plays a whole ride of the built game and captures every floor |
+| `node tools/gait.ts shots/gait [all\|clerk,nurse] [walk\|run]` | frame strips of each walk and the drift of planted feet |
+| `node tools/shimmer.ts` | measures flicker between frames and writes a heat map |
+| `node tools/film.ts` | renders the trailer in `tools/script.ts` with sound (needs ffmpeg) |
 | `npm run build && npm run play` | plays the built game with real input inside a sandboxed frame. `npm run play -- <address>` does the same on a hosted copy |
-| `node tools/cut-cast.ts` | cuts the sheets in `art/` into sprites in `public/cast/` (needs ffmpeg) |
+| `bash tools/people/run.sh` | rebuilds the characters and their motion, see `docs/people.md` |
+| `node tools/cut-cast.ts` | cuts the old sprite sheets in `art/` into `public/cast/` (needs ffmpeg) |
 | `bash tools/bake/run.sh` | rebuilds and rebakes the scene in Blender Cycles, see `docs/bake.md` |
 
 ## Where things are
 
 | Folder | What lives there |
 | --- | --- |
-| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them. No Three.js, no DOM, no clock, no `Math.random` |
+| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `pilot.ts` plays by itself. No Three.js, no DOM, no clock, no `Math.random` |
 | `src/view` | scene, light, water, characters and the overlay. It reads the simulation and never changes it |
+| `src/view/stage.ts`, `camera.ts`, `moods.ts` | what happens on screen for each event, the camera and the look of each floor |
+| `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
+| `src/view/optics.ts`, `post.ts`, `shadows.ts` | render targets, anti-aliasing, grade and live shadows |
 | `src/input.ts`, `src/loop.ts`, `src/audio.ts`, `src/main.ts` | the one button, the clock, sound, and what ties the parts together |
 | `src/arcade.ts` | sends scores to the Open Web Arcade leaderboard |
 | `src/debug.ts` | staging helpers behind `?debug`, used by `tools/capture.ts` |
-| `src/generated` | written by `tools/cut-cast.ts` |
-| `art` | the generated source sheets of the cast |
-| `public` | baked scene, sprites and sound |
+| `src/generated` | written by `tools/people` and `tools/cut-cast.ts` |
+| `art`, `public/cast`, `src/view/sprite.ts` | the first, flat cast, kept for comparison behind `?sprites` |
+| `public` | the corridor (`bake`), the lobby (`lobby`), characters (`people`) and sound |
 | `test` | one test file per part, named after it |
-| `tools` | the checks, asset makers and the capture tool. `tools/bake` is Blender Python |
+| `tools` | the checks, asset makers and the capture tool. `tools/bake` and `tools/people` are Python |
 
 ## Code
 
-- Strict TypeScript only, for the game, its tests and its tools. The only exception is Python that has to run inside Blender.
+- Strict TypeScript only, for the game, its tests and its tools. The only exception is the Python that bakes light and prepares characters in `tools/bake` and `tools/people`.
 - No `any`, no `@ts-` comment, no `eslint-disable`. Use `unknown` and narrow it when you cannot know.
 - A shape used in two files, or with more than three fields, is one named type in one place. Import it with `import type`.
 - No comments in the code. A reason, a measured number or a trap goes into `docs`.
@@ -43,10 +51,12 @@ A one-button horror game. The player stands in an elevator with a fixed camera a
 
 ## What must not change by accident
 
-- One button. The camera stays fixed apart from small shakes.
+- One button. The camera stays in the cabin and moves only slowly, apart from short shakes.
+- Each stop is exactly one floor below the last, and the ride ends on the ground floor.
 - The same seed and the same presses give the same run. Every route can be won with everyone aboard, and every mimic shows itself more than a second before the doors. `test/world.test.ts` checks it.
-- Water covers the walking lane, because two tells live in the reflection. `test/field.test.ts` checks it.
-- The light in `public/bake` matches `tools/bake`. After changing geometry or lights there, rebake.
+- Water covers the walking lane of the corridor, because two tells live in the reflection. The lobby has no tells and needs no continuous water. `test/field.test.ts` checks it.
+- Characters move at the speed their clips were captured at, within about 25 percent. Playback follows distance travelled.
+- The light in `public/bake` and `public/lobby` matches `tools/bake`. After changing geometry or lights there, rebake.
 - The game runs from a subfolder in a sandboxed frame without its own origin. Keep every path relative and load nothing from other hosts.
 - The budget in `tools/build-budget.json`. Raise it only with a reason in the pull request.
 
