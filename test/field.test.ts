@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { PEOPLE } from '../src/sim/route.ts'
+import { decodeField, emptyCube, readBakeInfo, sampleField, type Grid } from '../src/view/field.ts'
+import { isWet } from '../src/view/puddles.ts'
+
+const root = join(import.meta.dirname, '..')
+const info = readBakeInfo(JSON.parse(readFileSync(join(root, 'public/bake/bake.json'), 'utf8')))
+
+test('the light field blends between probes and holds at its edges', () => {
+  const grid: Grid = { origin: [0, 0, 0], spacing: [1, 1, 1], counts: [2, 1, 1] }
+  const values = new Float32Array(36)
+  values.fill(2, 18)
+  assert.equal(sampleField(grid, values, [0.25, 0, 0], emptyCube())[0], 0.5)
+  assert.equal(sampleField(grid, values, [9, 9, 9], emptyCube())[17], 2)
+  assert.equal(sampleField(grid, values, [-9, 0, 0], emptyCube())[0], 0)
+})
+
+test('the shipped light field is lit along the whole walk', () => {
+  const field = decodeField(readFileSync(join(root, 'public/bake/field.bin')), info)
+  for (let z = -11; z <= 1; z += 1) {
+    const cube = sampleField(field.grid, field.base, [0, 1.3, z], emptyCube())
+    assert.ok(
+      cube.some((v) => v > 0.001),
+      `no base light at z=${z}`,
+    )
+  }
+  const under = sampleField(field.grid, field.hall, [0, 1.3, -2.2], emptyCube())
+  assert.ok(under[7] > under[10], 'light under a lamp comes from above')
+})
+
+test('the bake matches its scripts', () => {
+  const folder = join(root, 'tools/bake')
+  const hash = createHash('sha256')
+  for (const file of readdirSync(folder)
+    .filter((name) => /\.(py|sh)$/.test(name))
+    .sort())
+    hash.update(file).update(readFileSync(join(folder, file)))
+  assert.equal(hash.digest('hex'), info.hash, 'run tools/bake/run.sh again')
+})
+
+test('every character has a sprite sheet', () => {
+  for (const name of [...PEOPLE, 'stalker'])
+    for (const end of ['', '_shape']) assert.ok(statSync(join(root, `public/cast/${name}${end}.png`)).size > 1000)
+})
+
+test('water lies under the walk so reflections can be read', () => {
+  for (let z = -9; z <= -1; z += 0.25) for (const x of [-0.25, 0, 0.25]) assert.ok(isWet(x, z), `dry at ${x},${z}`)
+})

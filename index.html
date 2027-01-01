@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Floodline</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game" aria-label="View from inside the elevator"></canvas>
+    <div id="hud">
+      <div class="readout"><span class="label">Floor</span><span id="floor">31</span></div>
+      <div class="readout"><span class="label">Saved</span><span id="saved">0</span></div>
+    </div>
+    <p id="hint" role="status"></p>
+    <button id="close" type="button">Close doors <kbd>Space</kbd></button>
+    <button id="mute" type="button" aria-label="Sound">Sound on</button>
+    <section id="paused">
+      <h2>Paused</h2>
+      <button id="resume" type="button">Resume</button>
+    </section>
+    <section id="card" class="shown">
+      <p id="kicker">Night shift, Marrow House</p>
+      <h1 id="title">Floodline</h1>
+      <p id="body">The storm has cut the power. Bring the residents down. Some of the things walking toward you only look like them.</p>
+      <ul id="rules">
+        <li><b>Wait</b> and they step inside.</li>
+        <li><b>Press</b> to shut the doors on anything wrong.</li>
+        <li>Watch their shape, their eyes, and the water at their feet.</li>
+      </ul>
+      <div id="faces"></div>
+      <div class="actions">
+        <button id="go" type="button" disabled>Loading 0%</button>
+        <button id="again" type="button" hidden>Start over</button>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
