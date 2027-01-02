@@ -111,7 +111,7 @@ Live light sits on top. A warm lamp in the cabin throws a beam through the door 
 
 The floor mixes a sharp planar reflection in the puddles with blurred, vertically stretched copies of it on damp tiles. Up to 16 ripples from steps and drips bend the reflection, and steps throw droplets. On a floor with a puddle, one pool about 4 m long lies across the path between 1 and 5.5 m out, where the reflection of an approaching visitor falls. Other floors are dry and nearly matte. Drops fall only into water.
 
-The lobby loads in the background after the game starts and rises into view like any other floor. Once the doors there are fully open, a short dip covers the cut to the camera inside the lobby. Nothing changes floors during that dip. If the lobby has not loaded when the last ride starts, the ending plays in the corridor.
+The lobby loads in the background after the game starts and rises into view like any other floor. Before it is used, `src/view/warm.ts` decodes its pictures away from the main thread and hands them to the graphics card one per frame, then links its shaders, then draws each object once into a one-pixel target. Without that the last ride began with a stall of 1.6 s on a fast graphics card. Once the doors there are fully open, a short dip covers the cut to the camera inside the lobby. Nothing changes floors during that dip. If the lobby has not loaded when the last ride starts, the ending plays in the corridor.
 
 ## Shimmer
 
@@ -152,7 +152,16 @@ Open Web Arcade serves the build from a subfolder inside a sandboxed frame. The 
 
 `tools/film.ts` films from the gameplay camera with the overlay on. It lays the page out 720 pixels high and scales up, so the text stays readable in a feed, and it steps the overlay's animations by hand so they match the film's clock. The shots in `tools/script.ts` go down the tower in order. `stage` puts one chosen visitor on a floor, and `skip` rides to a floor as the route planned it, which is how a whole group gets into the film.
 
-At 1280 x 720 both targets ran at full size with 4x MSAA. The lobby at the end, the heaviest view, took about 100 draw calls and 440,000 triangles across all passes. The corridor with two figures took about 130 draw calls and 145,000 triangles. Frame rate on a real graphics card has not been measured.
+At 1280 x 720 both targets ran at full size with 4x MSAA. The lobby at the end, the heaviest view, took about 100 draw calls and 440,000 triangles across all passes. The corridor with two figures took about 130 draw calls and 145,000 triangles.
+
+On an NVIDIA A10G in Chrome under Windows, full rides held 60 frames a second with 99 of 100 frames at or below 17.1 ms. Time for one frame, processor and graphics card together:
+
+| View | 1920 x 1080 | 2560 x 1440 | 780 x 1688 |
+| --- | --- | --- | --- |
+| One visitor and a puddle | 5.9 ms | 6.7 ms | 8.1 ms |
+| Group of three | 7.0 ms | 7.1 ms | 7.3 ms |
+| Between floors | 5.1 ms | 5.4 ms | 5.2 ms |
+| Lobby | 8.5 ms | 8.0 ms | 6.5 ms |
 
 Every character material has base colour, normal and roughness maps at 1024 pixels. In the running game, `tools/gait.ts` measured 0.5 to 1.5 cm of toe travel per walk cycle while a foot was down.
 

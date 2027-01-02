@@ -204,7 +204,7 @@ async function boot(): Promise<void> {
       auto(on) {
         auto = on
       },
-      loaded: () => stage.lobby,
+      loaded: () => stage.hurry(),
       skip(index, played) {
         if (played) catchUp(world, index)
         seek(world, index)

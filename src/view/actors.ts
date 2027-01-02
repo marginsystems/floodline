@@ -41,7 +41,7 @@ export interface Actors {
   count: number
   place(scene: Scene): void
   footfall(visitor: Visitor, out: Vector3): Vector3
-  warm(casts: readonly Cast[], ready: () => void): void
+  warm(casts: readonly Cast[], ready: () => Promise<void>): Promise<void>
   feet(): number[]
 }
 
@@ -309,10 +309,10 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       if (!first) return []
       return [...first.seen.footAt(true, left).toArray(), ...first.seen.footAt(false, right).toArray()]
     },
-    warm(casts, ready) {
+    async warm(casts, ready) {
       const rigs = casts.map((cast) => take(cast, 0, true))
       for (const rig of rigs) rig.pose(0, 0, 0)
-      ready()
+      await ready()
       for (const rig of rigs) give(rig)
     },
     footfall(v, out) {

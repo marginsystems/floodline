@@ -19,6 +19,7 @@ import {
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import type { Light, Uniforms } from './light.ts'
 import { DOWN, FINISH, GRADE, SCREEN, SHAFTS, UP } from './post.ts'
+import type { Oven } from './warm.ts'
 
 export const MAIN_ONLY = 1
 export const MIRROR_ONLY = 2
@@ -63,6 +64,7 @@ interface Optics {
   anisotropy: number
   lens: Lens
   plane: number
+  oven: Oven
   draw(
     scene: Scene,
     camera: PerspectiveCamera,
@@ -92,6 +94,8 @@ function pass(fragmentShader: string, extra: Uniforms = {}): Pass {
   return { material, source, texel }
 }
 
+const sceneTarget = (samples: number): WebGLRenderTarget =>
+  new WebGLRenderTarget(1, 1, { samples, type: HalfFloatType, depthTexture: new DepthTexture(1, 1, UnsignedIntType) })
 const flatTarget = (): WebGLRenderTarget =>
   new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter })
 const chain = (n: number): WebGLRenderTarget[] => Array.from({ length: n }, flatTarget)
@@ -110,11 +114,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const scale = supported ? 1 : 2
   const reflection = new WebGLRenderTarget(1, 1, { samples, type: HalfFloatType })
   reflection.resolveDepthBuffer = false
-  const target = new WebGLRenderTarget(1, 1, {
-    samples,
-    type: HalfFloatType,
-    depthTexture: new DepthTexture(1, 1, UnsignedIntType),
-  })
+  const target = sceneTarget(samples)
   const blur = chain(4)
   const down = chain(5)
   const up = chain(4)
@@ -203,8 +203,37 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const fit = (t: WebGLRenderTarget, w: number, h: number, shift: number): void =>
     t.setSize(Math.max(1, w >> shift), Math.max(1, h >> shift))
 
+  const speck = sceneTarget(samples)
+  const booth = new PerspectiveCamera()
+  booth.layers.enableAll()
+  const room = new Scene()
+  const offstage = <T>(work: () => T): T => {
+    renderer.setRenderTarget(speck)
+    const made = work()
+    renderer.setRenderTarget(null)
+    return made
+  }
+  const oven: Oven = {
+    async compile(root) {
+      await offstage(() => renderer.compileAsync(root, booth, room))
+    },
+    upload: (map) => renderer.initTexture(map),
+    touch(object) {
+      const { visible, frustumCulled } = object
+      Object.assign(object, { visible: true, frustumCulled: false })
+      offstage(() => renderer.render(object, booth))
+      Object.assign(object, { visible, frustumCulled })
+    },
+    sky(map) {
+      room.background = map
+      offstage(() => renderer.render(room, booth))
+      room.background = null
+    },
+  }
+
   const optics: Optics = {
     renderer,
+    oven,
     mirrors: { sharp: reflection.texture, soft: blur[1].texture, wide: blur[3].texture, size },
     anisotropy: Math.min(16, renderer.capabilities.getMaxAnisotropy()),
     lens,

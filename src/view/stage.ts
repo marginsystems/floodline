@@ -20,11 +20,12 @@ import { createShadows } from './shadows.ts'
 import { loadSprites } from './sprite.ts'
 import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
+import { warm, type Turn } from './warm.ts'
 
 export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain'
 
 interface Stage {
-  lobby: Promise<void>
+  hurry(): Promise<void>
   handle(event: SimEvent, world: World): void
   draw(world: World, blend: number, dt: number, paint?: boolean): void
   resize(): void
@@ -49,6 +50,7 @@ interface Troupe {
 }
 
 const GRAIN = 0.018
+const atOnce: Turn = () => Promise.resolve()
 
 function lightning(s: number): number {
   if (s < 0 || s > 1) return 0
@@ -252,20 +254,32 @@ export async function createStage(
   back.light.copy(here.finish.light)
   halls[1].group.visible = true
   halls[1].raise(0, true)
-  front.actors.warm(CAST, () => back.actors.warm(CAST, () => paint(here)))
+  await front.actors.warm(CAST, () =>
+    back.actors.warm(CAST, async () => {
+      await warm([scene], null, optics.oven, atOnce)
+      paint(here)
+    }),
+  )
   halls[1].raise(0, false)
   halls[1].group.visible = false
-  const arrived = assets.lobby.then((place) => {
-    lobby = build(place)
+  let hurried = false
+  const turn: Turn = () => (hurried ? atOnce() : new Promise((done) => requestAnimationFrame(() => done())))
+  const arrived = assets.lobby.then(async (place) => {
+    const storey = build(place)
     const extra = enclose(place)
     extra.group.visible = false
-    shells.push(extra)
     fit()
+    await warm([storey.group, extra.group], place.sky, optics.oven, turn)
+    shells.push(extra)
+    lobby = storey
   })
   arrived.catch(() => undefined)
 
   return {
-    lobby: arrived,
+    hurry() {
+      hurried = true
+      return arrived
+    },
     feet: () => front.actors.feet(),
     direct: (angle) => director.direct(angle),
     strike() {
