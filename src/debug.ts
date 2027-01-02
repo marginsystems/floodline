@@ -1,7 +1,8 @@
 import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, reachable, SILL_Z } from './sim/route.ts'
 import { stillPanel } from './sim/panel.ts'
 import { streakBonus } from './sim/score.ts'
-import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
+import type { Cast, Mood, Plan, Rescue, Room, Stop, Tell, World } from './sim/types.ts'
+import { throughDoor } from './sim/sides.ts'
 import { step, summon } from './sim/world.ts'
 
 export interface Staging {
@@ -20,6 +21,7 @@ export interface Staging {
   played?: boolean
   puddle?: boolean
   pry?: boolean
+  side?: Room
   swap?: boolean
 }
 
@@ -102,7 +104,23 @@ export function catchUp(world: World, index: number): void {
 
 export function arrange(
   world: World,
-  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle, pry, swap }: Staging,
+  {
+    tell,
+    cast,
+    mood,
+    running,
+    stop: at,
+    start,
+    revealAt,
+    lane,
+    alone,
+    pause,
+    played,
+    puddle,
+    pry,
+    swap,
+    side,
+  }: Staging,
 ): void {
   route(world)
   const index =
@@ -126,7 +144,8 @@ export function arrange(
   if (tell === 'stalker' && !alone) {
     if (cast && stop.visitors[0]) {
       const [lead, ...rest] = stop.visitors
-      const runner = { ...lead, cast, speed: world.gaits[cast].run.speed, start: start ?? lead.start, delay: 0 }
+      const speed = world.gaits[cast].run.speed
+      const runner = throughDoor({ ...lead, cast, speed, start: start ?? lead.start, delay: 0 }, side ?? 0)
       stop.visitors = [
         runner,
         ...rest.map((item) => ({ ...item, delay: 0, start: SILL_Z - item.speed * (arrival(runner) + 1.3) })),
@@ -138,21 +157,22 @@ export function arrange(
   const who = alone ? 'stalker' : (cast ?? plan.cast)
   const gait = running ? 'run' : 'walk'
   const from = start ?? (running ? -10.5 : -8)
-  stop.visitors = [
-    {
-      ...plan,
-      cast: who,
-      tell,
-      speed: world.gaits[who][gait].speed * (running ? 1 : 1.1),
-      start: from,
-      revealAt: tell === 'none' ? 0 : (revealAt ?? (alone ? -20 : LUNGE_AT)),
-      delay: 0,
-      lane: lane ?? 0.1,
-      running: running ?? false,
-      pauseAt: from + 2,
-      pause: pause ?? 0,
-    },
-  ]
+  const visitor: Plan = {
+    ...plan,
+    cast: who,
+    tell,
+    speed: world.gaits[who][gait].speed * (running ? 1 : 1.1),
+    start: from,
+    revealAt: tell === 'none' ? 0 : (revealAt ?? (alone ? -20 : LUNGE_AT)),
+    delay: 0,
+    lane: lane ?? 0.1,
+    running: running ?? false,
+    pauseAt: 0,
+    pause: pause ?? 0,
+    side: 0,
+  }
+  const ready = throughDoor(visitor, side ?? 0)
+  stop.visitors = [{ ...ready, pauseAt: ready.start + 2 }]
   seek(world, index)
 }
 

@@ -67,7 +67,7 @@ export interface Actors {
 }
 
 const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
-const WATCHER_AT = new Vector3(0.2, 0, -8.2)
+const WATCHER_AT = new Vector3(0.2, 0, -6.5)
 const CABIN_LAMP = new Vector3(0.78, 0.6, 0.43)
 const FACE_AT = -0.19
 const DOOR_FACE = 1.5
@@ -78,11 +78,12 @@ const SIDES = [true, false] as const
 const ZERO_WARP = stillWarp()
 
 const settingOff = (v: Visitor): number => smooth(0.2, 1, v.age)
+const caughtLight = (z: number): number => smooth(-9, -6.8, z)
 const standing = (v: Visitor): boolean => v.state === 'waiting' || v.state === 'unseen'
 
 function inView(v: Visitor, world: World): boolean {
   if (world.killer) return world.killer === v
-  if (standing(v)) return v.tell !== 'stalker' && world.phase !== 'exiting' && world.phase !== 'escaped'
+  if (standing(v)) return world.phase !== 'exiting' && world.phase !== 'escaped'
   return v.state !== 'aboard' && v.state !== 'gone'
 }
 
@@ -245,7 +246,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
         warp.pin = shown > 0 ? 0 : (1 - dark * 0.85) * early
         break
       case 'eyes':
-        warp.ember = shown > 0 ? 0 : (1 + 0.15 * Math.sin(t * 3 + v.id)) * strength * early
+        warp.ember = shown > 0 ? 0 : (1 + 0.15 * Math.sin(t * 3 + v.id)) * strength * early * caughtLight(z)
         warp.eyes = 1.3 * shown
         warp.blink = 0
         break
@@ -294,13 +295,13 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
         warp.scream = 1.2
       }
     }
-    let fade = hunter && !caged ? smooth(0, 0.6, v.age) : mirror ? early : 1
+    let fade = mirror ? early : 1
     if (leaving) fade = 1 - smooth(exit - 0.4, exit - 2.4, z)
     if (v.state === 'boarding') fade = 1 - smooth(1.5, 2, z)
     skin.look.set(dark * 0.93, glow, turn, 0)
     skin.extra.set(mirror ? 2.2 : leaving ? 1.6 : 0.95, mirror ? 1.5 : leaving ? 0.3 : 1.3, 1, fade)
     if (leaving) skin.rim.setRGB(0.25, 0.18, 0.11)
-    else skin.rim.setRGB(0.12, 0.17, 0.26).multiplyScalar(0.8 + dark * 1.6)
+    else skin.rim.setRGB(0.16, 0.17, 0.2)
     if (hunter) {
       skin.rim.setRGB(0.2, 0.22, 0.3)
       skin.extra.z = 1.1

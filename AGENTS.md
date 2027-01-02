@@ -30,10 +30,11 @@ A horror game with two buttons, open and close. The player stands in an elevator
 
 | Folder | What lives there |
 | --- | --- |
-| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `descent.ts` times the ride between them, `assail.ts` times a monster at the doors, `panel.ts` holds the two door buttons and the monster that swaps them, `pilot.ts` plays by itself, `score.ts` counts points and ranks. No Three.js, no DOM, no clock, no `Math.random` |
+| `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `descent.ts` times the ride between them, `sides.ts` sends some visitors through a side door, `assail.ts` times a monster at the doors, `panel.ts` holds the two door buttons and the monster that swaps them, `pilot.ts` plays by itself, `score.ts` counts points and ranks. No Three.js, no DOM, no clock, no `Math.random` |
 | `src/view` | scene, light, water, characters and the overlay. It reads the simulation and never changes it |
 | `src/view/stage.ts`, `camera.ts`, `moods.ts` | what happens on screen for each event, the camera and the look of each floor |
 | `src/view/decor.ts` | wallpaper, paint, door colours and the two blood trails, chosen by the stop's index |
+| `src/view/rooms.ts` | the two side doors of the corridor, cut out of the baked mesh and hung on hinges |
 | `src/view/cabin.ts`, `panel.ts` | the doors and the elevator panel: display, floor buttons, door buttons |
 | `src/view/doors.ts`, `glyphs.ts` | the two door buttons of the overlay and the arrows they share with the panel |
 | `src/view/storey.ts`, `levels.ts`, `shaft.ts` | the floors that slide past during the ride and the wall between them |
@@ -72,6 +73,7 @@ A horror game with two buttons, open and close. The player stands in an elevator
 - Each stop is exactly one floor below the last, and the ride ends on the ground floor.
 - The ride between two floors is always seen happening: through the door windows the floor just left slides up and the next one rises from below. The lobby does the same when it has loaded in time. The elevator never changes floors behind a cut or a fade. `test/descent.test.ts` checks the motion and the size of the windows.
 - The same seed and the same presses give the same run. A mimic can stand anywhere in a group, and residents behind it cannot be saved. Every route can be won with everyone aboard who walks ahead of any mimic, and every mimic shows its one small sign for more than 4 s and transforms less than 0.4 s before it gets in. Nothing else may give a mimic away early. `test/world.test.ts` checks the timing.
+- Nobody appears out of nothing. A visitor is hidden by the dark at the far end or by a wall, and never fades in. The far end stays black outside of lightning, and residents and mimics use the side doors at the same rate. `test/sides.test.ts` checks it.
 - Two floors a ride swap the buttons, midway through the mimic's walk and more than 1.8 s before it changes. The lamps blink the same way on harmless floors, so a blink proves nothing. The mimic's own sign shows for the same 4 s and more as on any other floor. `test/panel.test.ts` checks it.
 - The press on close decides. Whoever is outside then stays outside, also when the doors are forced open for a moment. `test/assail.test.ts` checks it.
 - Only some floors have a puddle, and it lies across the walking lane. Reflection signs appear only there and at most twice a ride. `test/field.test.ts` and `test/world.test.ts` check it.

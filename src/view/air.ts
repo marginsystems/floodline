@@ -36,9 +36,9 @@ void main(){
   vec3 v = normalize(eye - vWorld);
   float soft = pow(clamp(abs(dot(normalize(vNormal), v)), 1e-4, 1.), 3.);
   float y = clamp(vUv.y, 1e-4, 1.);
-  float fall = pow(y, 1.8) * (1. - smoothstep(.9, 1., y));
+  float fall = pow(y, mix(1.8, 3.4, gloom)) * (1. - smoothstep(.9, 1., y));
   float dust = .7 + .6 * noise(vec2(vWorld.x * 2. + vWorld.z * 1.5, vWorld.y * 1.5 - time * .12));
-  vec3 c = hallTint * lampColor * lampGain(vWorld.z) * soft * fall * dust * .03;
+  vec3 c = hallTint * lampColor * lampGain(vWorld.z) * soft * fall * dust * mix(.03, .022, gloom);
   gl_FragColor = vec4(safe(c), 1.);
 }`
 
@@ -51,7 +51,7 @@ void main(){
   float n = fbm(vec2(p.x * 1.1 + time * .06 + vWorld.z, p.y * 1.6 - time * .02));
   float low = exp(-p.y * 1.8) * smoothstep(0., .4, p.y) * (1. - smoothstep(.7, 1.5, p.y)) * (1. - smoothstep(.4, 1.25, abs(p.x)));
   float a = smoothstep(.3, .85, n) * low * smoothstep(1.5, 4., length(vWorld - eye));
-  vec3 c = (fogColor * baseTint * 2. * baseGain + hallTint * lampGain(vWorld.z) * .08 + stormLight(vWorld) * .5) * a * .25;
+  vec3 c = ((fogColor * baseTint * 2. * baseGain + hallTint * lampGain(vWorld.z) * .08) * dusk(vWorld) + stormLight(vWorld) * .5) * a * .25;
   gl_FragColor = vec4(safe(c), 1.);
 }`
 
@@ -64,7 +64,7 @@ void main(){
   float along = pow(clamp(vUv.y, 1e-4, 1.), 2.);
   float across = smoothstep(0., .4, vUv.x) * (1. - smoothstep(.6, 1., vUv.x));
   float n = .7 + .6 * noise(vec2(vUv.x * 5., vUv.y * 2. + time * .08));
-  vec3 c = rayColor * baseTint * (baseGain * .045 + flash * .35) * along * across * n;
+  vec3 c = rayColor * baseTint * (baseGain * .045 * (1. - gloom) + flash * .35) * along * across * n;
   gl_FragColor = vec4(safe(c), 1.);
 }`
 
@@ -95,7 +95,7 @@ void main(){
     vAlpha = .16 + .1 * sin(time + seed.z * 50.);
     size = .01;
   }
-  vColor = vec3(.5, .6, .8) * .25 * baseGain + hallTint * lampColor * lampGain(p.z) * .8 + stormLight(p);
+  vColor = (vec3(.6, .6, .62) * .2 * baseGain + hallTint * lampColor * lampGain(p.z) * scallop(p) * .8) * dusk(p) + stormLight(p);
   vec4 mv = viewMatrix * vec4(p + vec3(0., rise, 0.), 1.);
   float px = size * scale / max(-mv.z, .1);
   vAlpha *= min(1., px / 2.5);

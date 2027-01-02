@@ -76,7 +76,7 @@ vec3 shade(vec3 p, vec3 g, vec3 n, vec3 albedo, float rough, float metal, float 
   float nv = clamp(dot(n, v), 0., 1.);
   vec3 fres = f0 + (max(vec3(1. - rough), f0) - f0) * pow(1. - nv, 5.);
   vec3 env = envAt(reflect(-v, n), rough);
-  vec3 refl = mix(light, env / max(luma(env), .05) * luma(light) * .8 + env * .2 * (p.z > 0. ? cabinGain : .5), .6);
+  vec3 refl = mix(light, env / max(luma(env), .05) * luma(light) * .8 + env * .2 * (p.z > 0. ? cabinGain : .5 * dusk(p)), .6);
   float relief = clamp(1. + dot(n - g, normalize(vec3(0., 1., .3))) * 1.2, .6, 1.4);
   vec3 c = albedo * (1. - metal * .7) * light * relief * ao;
   c += refl * fres * ao * (1. - rough * .6);

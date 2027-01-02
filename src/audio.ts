@@ -151,6 +151,21 @@ function remember(muted: boolean): void {
   }
 }
 
+const GROAN = 1.3
+
+function groan(): { pitch: Float32Array; loudness: Float32Array } {
+  const pitch = new Float32Array(260)
+  const loudness = new Float32Array(260)
+  for (let i = 0; i < 260; i++) {
+    const t = i / 259
+    const slip = Math.sin(t * 190 * (1 - 0.45 * t)) * 0.5 + 0.5
+    pitch[i] = 62 + 46 * Math.sin(t * 2.6) + 9 * Math.sin(t * 41) + slip * 14
+    loudness[i] = 0.16 * Math.sin(Math.PI * Math.min(1, t * 1.02)) ** 0.7 * (0.25 + 0.75 * slip * slip)
+  }
+  loudness[259] = 0
+  return { pitch, loudness }
+}
+
 export function createSound(
   forceMute: boolean,
   beat: Knocks = () => ({ duration: 1, hits: [0, 0.4, 0.7] }),
@@ -224,6 +239,28 @@ export function createSound(
     osc.connect(gain).connect(master)
     osc.start(at)
     osc.stop(at + length)
+  }
+
+  const creak = (side: number): void => {
+    if (!ctx || !master || muted) return
+    play('switch_click', { gain: 0.35, rate: 0.6, pan: side * 0.5 }, true)
+    const osc = ctx.createOscillator()
+    const body = ctx.createBiquadFilter()
+    const gain = ctx.createGain()
+    const pan = ctx.createStereoPanner()
+    const at = now() + 0.12
+    const { pitch, loudness } = groan()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueCurveAtTime(pitch, at, GROAN)
+    gain.gain.value = 0
+    gain.gain.setValueCurveAtTime(loudness, at, GROAN)
+    body.type = 'bandpass'
+    body.frequency.value = 1150
+    body.Q.value = 2.2
+    pan.pan.value = side * 0.5
+    osc.connect(body).connect(gain).connect(pan).connect(master)
+    osc.start(at)
+    osc.stop(at + GROAN)
   }
 
   const loop = (clip: Clip, outside: boolean): void => {
@@ -453,6 +490,9 @@ export function createSound(
           )
           break
         }
+        case 'creak':
+          creak(event.visitor.side)
+          break
         case 'reveal':
           play('horror_reveal_sting', { gain: 0.45, rate: 0.9 + Math.random() * 0.2 })
           play('breaker_trip', { gain: 0.25, length: 0.6 }, true)

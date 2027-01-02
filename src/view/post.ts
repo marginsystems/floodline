@@ -51,6 +51,30 @@ void main(){
   gl_FragColor = vec4(sum / total, 1.);
 }`
 
+export const CONTACT = `
+varying vec2 vUv; uniform sampler2D depth; uniform vec2 texel, clip, cone;
+float far(vec2 uv){ float z = texture2D(depth, uv).x; return clip.x * clip.y / mix(clip.y, clip.x, z); }
+vec3 at(vec2 uv){ vec2 q = (floor(uv / texel + .25) + .5) * texel; float d = far(q); return vec3((q * 2. - 1.) * cone * d, -d); }
+void main(){
+  vec3 p = at(vUv);
+  if (-p.z > 12.) { gl_FragColor = vec4(1., -p.z, 0., 1.); return; }
+  vec3 r = at(vUv + vec2(texel.x, 0.)) - p, l = p - at(vUv - vec2(texel.x, 0.));
+  vec3 u = at(vUv + vec2(0., texel.y)) - p, d = p - at(vUv - vec2(0., texel.y));
+  vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+  float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  float wide = .32 / (-p.z * cone.y * 2.);
+  float shut = 0.;
+  for (int i = 0; i < 14; i++) {
+    float f = (float(i) + .5) / 14.;
+    float a = turn + float(i) * 2.39996;
+    vec2 o = vec2(cos(a) * cone.y / cone.x, sin(a)) * min(wide, .2) * f;
+    vec3 v = at(vUv + o) - p;
+    float reach = dot(v, v);
+    shut += max(0., dot(v, n) - .012 + p.z * .0012) / (reach + .004) * max(0., 1. - reach / .1024);
+  }
+  gl_FragColor = vec4(clamp(1. - shut * .145 * (1. - smoothstep(9., 12., -p.z)), 0., 1.), -p.z, 0., 1.);
+}`
+
 const BLUR_TAPS = Array.from({ length: 12 }, (_, i) => {
   const f = i + 0.5
   const r = Math.sqrt(f / 12)
@@ -60,7 +84,8 @@ const BLUR_TAPS = Array.from({ length: 12 }, (_, i) => {
 
 export const GRADE = `
 varying vec2 vUv;
-uniform sampler2D frame, depth, glow, shafts;
+uniform sampler2D frame, depth, glow, shafts, contact;
+uniform float grounded;
 uniform vec2 pixel, clip, centre;
 uniform float exposure, focus, dread, fade, hurt, dawn, time, bloom, pull, rays;
 
@@ -79,6 +104,16 @@ void tapBlur(vec2 q, vec2 o, float shock, float f0, float f1, inout vec3 sum, in
   total += w;
 }
 
+float nestled(vec2 uv, float d){
+  float sum = 0., total = 0.;
+  for (int x = -1; x <= 2; x++) for (int y = -1; y <= 2; y++) {
+    vec2 s = texture2D(contact, uv + (vec2(x, y) - .5) * pixel * 2.).rg;
+    float w = max(1e-3, 1. - abs(s.y - d) / (.04 + d * .03));
+    sum += s.x * w; total += w;
+  }
+  return sum / total;
+}
+
 void main(){
   vec2 q = vUv;
   float shock = max(dread - .6, 0.);
@@ -93,13 +128,17 @@ void main(){
     ${BLUR_TAPS}
     c = sum / total;
   }
+  float held = grounded * (1. - smoothstep(6.5, 9.5, d) * (1. - dawn)) * mix(.4, 1., smoothstep(1.2, 2.6, d));
+  float bright = dot(c, vec3(.3, .6, .1));
+  if (held > .01 && bright > .001 && bright < 1.4) c *= mix(1., mix(nestled(q, d), 1., smoothstep(.5, 1.4, bright)), held);
   c += texture2D(glow, q).rgb * bloom;
   if (rays > .001) c += texture2D(shafts, q).rgb * rays;
   c = aces(c);
   float l = dot(c, vec3(.2126, .7152, .0722));
   c = mix(vec3(l), c, .86 - dread * .25 + dawn * .15);
-  c *= mix(vec3(.9, .99, 1.1), vec3(1.06, 1., .93), clamp(smoothstep(.03, .5, l) + dawn * .4, 0., 1.));
-  c = mix(c, c * c * (3. - 2. * c), .35);
+  c *= mix(mix(vec3(.96, 1., 1.03), vec3(.9, .99, 1.1), dawn), vec3(1.06, 1., .93), clamp(smoothstep(.03, .5, l) + dawn * .4, 0., 1.));
+  c = mix(c, c * c * (3. - 2. * c), .45 - dawn * .1);
+  c = max(c - .0012 * (1. - dawn), 0.);
   c = mix(c, vec3(l * 1.25, l * .5, l * .42), hurt * .3);
   vec2 p = (vUv - centre) * vec2(pixel.y / pixel.x, 1.) * .75;
   float r = length(p);

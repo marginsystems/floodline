@@ -1,10 +1,13 @@
 import { draw } from './random.ts'
+import { detour, sideDoor } from './sides.ts'
 import type { Cast, Gait, Gaits, Mood, Person, Plan, Stop, Stride, Tell } from './types.ts'
 
 export const PEOPLE: readonly Person[] = ['nurse', 'clerk', 'elder', 'guard', 'hoodie', 'courier', 'lady', 'worker']
 export const GROUND_FLOOR = 1
 export const SILL_Z = -0.3
 const FARTHEST = -11
+export const DARK_Z = -8.6
+const BRISK = 1.45
 const DEEPEST = -13.5
 export const EASE = 4
 export const START_TIME = 0.7
@@ -92,7 +95,7 @@ export function gaitOf(plan: Plan): Gait {
 export function exposure(plan: Plan): number {
   const stop = plan.pause > 0 ? plan.pause + plan.speed / EASE : 0
   const start = plan.tell === 'stalker' ? 0 : START_TIME / 2
-  return start + stop + ((isMimic(plan) ? plan.revealAt : SILL_Z) - plan.start) / plan.speed
+  return start + stop + ((isMimic(plan) ? plan.revealAt : SILL_Z) - plan.start + detour(plan)) / plan.speed
 }
 
 export function arrival(plan: Plan): number {
@@ -175,18 +178,19 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
     const among = (tell: Tell): readonly Person[] =>
       beat.hint && tell !== 'none' ? UNHURRIED : tell === 'pin' ? OPEN_CHEST : PEOPLE
     const walker = (tell: Tell, delay: number, lane: number, cast: Cast = person(among(tell))): Plan => {
-      const speed = gaits[cast].walk.speed * hurry * between(0.97, 1.03)
+      const speed = Math.min(BRISK, gaits[cast].walk.speed * hurry * between(0.97, 1.03))
       return {
         cast,
         tell,
         delay,
         speed,
-        start: startFor(speed, approach - START_TIME / 2),
+        start: Math.min(DARK_Z, startFor(speed, approach - START_TIME / 2)),
         lane,
         revealAt: tell === 'none' ? 0 : LUNGE_AT,
         running: false,
         pauseAt: 0,
         pause: 0,
+        side: 0,
       }
     }
     const behind = (lead: Plan, follow: Plan, gap: number): Plan => {
@@ -211,6 +215,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
       running: true,
       pauseAt: 0,
       pause: 0,
+      side: 0,
     })
     const side = chance() < 0.5 ? -1 : 1
     const wait = between(0.1, 0.5)
@@ -223,13 +228,16 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
         const lane = tells.length === 1 ? between(-0.2, 0.2) : side * LANES[k] * spread
         const free = among(tell).filter((who) => !visitors.some((other) => other.cast === who))
         const plan = walker(tell, wait, lane, person(free))
-        const ready = beat.pause && k === tells.length - 1 ? hesitate(plan) : plan
+        const stalls = beat.pause && k === tells.length - 1
+        const near =
+          k === 0 && !beat.hint && !beat.wet ? sideDoor(plan, seed, i, LUNGE_AT, gaits[plan.cast].walk.speed) : plan
+        const ready = stalls ? hesitate(plan) : near
         visitors.push(k === 0 ? ready : behind(visitors[k - 1], ready, between(2.6, 3)))
       })
     }
     if (kind === 'ambush') {
       const speed = gaits.stalker.run.speed * 0.9
-      visitors = [hunter(speed, startFor(speed, 2.4), side * 0.2, 1.8)]
+      visitors = [hunter(speed, Math.min(DARK_Z, startFor(speed, 2.4)), side * 0.2, 1.8)]
     }
     if (kind === 'chase') {
       const cast = person()
@@ -237,7 +245,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
       const runner: Plan = {
         ...walker('none', wait, side * 0.45, cast),
         speed,
-        start: startFor(speed, 3.2 - START_TIME / 2),
+        start: Math.min(DARK_Z, startFor(speed, 3.2 - START_TIME / 2)),
         running: true,
       }
       const due = arrival(runner) + 1.8 - hard * 0.5

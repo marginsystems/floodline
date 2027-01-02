@@ -1,5 +1,6 @@
 import { draw } from './random.ts'
 import { isMimic, isMonster, SILL_Z } from './route.ts'
+import { shareWalked } from './sides.ts'
 import type { Panel, Side, SimEvent, Stop, Trick, World } from './types.ts'
 
 export const FLICK = { dark: 0.1, lit: 0.25, settled: 0.35 }
@@ -53,7 +54,7 @@ export function playTrick(world: World, events: SimEvent[]): void {
   const who = trick && visitors[trick.who]
   if (!who || panel.used || who.state !== 'walking' || who.shown > 0) return
   const goal = isMimic(who) ? who.revealAt : SILL_Z
-  if (who.z < who.start + (goal - who.start) * trick.share) return
+  if (shareWalked(who, goal) < trick.share) return
   panel.used = true
   flicker(panel, trick.swaps, events)
 }

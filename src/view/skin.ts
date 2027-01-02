@@ -97,32 +97,44 @@ void main(){
   float up = smoothstep(.1, .85, h);
   vec3 light = mix(cubeAt(low, n), cubeAt(high, n), up);
   vec3 back = mix(cubeAt(low, -v), cubeAt(high, -v), up);
+  float reached = mix(dusk(vWorld) * scallop(vWorld), 1., clamp(flash, 0., 1.));
+  light *= reached * mix(1., mix(.5, 1.15, n.y * .5 + .5), gloom);
+  back *= reached;
   float ground = mix(.5, 1.05, smoothstep(0., .75, h));
   float ao = mix(1., arm.r, .7);
-  vec3 c = albedo * light * extra.x * ground * ao;
+  vec3 c = albedo * light * extra.x * mix(1., .62, gloom) * ground * ao;
 
-  float m = beamMask(vWorld);
+  float m = beamMask(vWorld) * (1. + gloom * smoothstep(-2.8, -.8, vWorld.z));
   if (m > .002) {
     vec3 l = normalize(beamAt - vWorld);
-    float wrap = clamp((dot(n, l) + .35) / 1.35, 0., 1.);
+    float wrap = clamp((dot(n, l) + .35) / 1.35, 0., 1.) * mix(1., beamLit(vWorld + g * .03), gloom);
     c += beamColor * m * extra.y * (albedo * wrap + spec(n, v, l, rough) * f0 * 1.5);
   }
   vec3 kd = keyAt - vWorld;
   vec3 kl = normalize(kd);
   float reach = key * 1.8 / (1. + dot(kd, kd) * .3);
   float lit = clamp((dot(n, kl) + .15) / 1.15, 0., 1.);
-  c += hallTint * lampColor * reach * extra.y * ao * (albedo * lit * lit * .9 + spec(n, v, kl, rough) * f0 * 4.);
+  float open = key > 0. ? mix(1., keyLit(vWorld + g * .025), gloom) : 1.;
+  vec3 lobe = part.x > .5 ? pow(vec3(lit), vec3(1.5, 2., 2.2)) : vec3(lit * lit);
+  c += hallTint * lampColor * reach * reached * open * mix(1., 1.6, gloom) * extra.y * ao * (albedo * lobe * .9 + spec(n, v, kl, rough) * f0 * mix(4., part.x > .5 ? 1.2 : 2.5, gloom));
+  for (int i = 0; i < 2; i++) {
+    vec3 ld = lampAt[i] - vWorld;
+    float r2 = dot(ld, ld);
+    vec3 ll = ld * inversesqrt(r2);
+    float cone = smoothstep(.2, .75, ll.y) * gloom * lamps[i] * (1. - inside(vWorld));
+    c += hallTint * lampColor * cone * 1.5 / (.6 + r2) * ao * (albedo * max(dot(n, ll), 0.) + spec(n, v, ll, rough) * f0 * 2.5);
+  }
 
   float nv = clamp(dot(n, v), 0., 1.);
   float rim = pow(1. - nv, 3.);
   vec3 env = envAt(reflect(-v, n), rough);
   c += env / max(luma(env), .08) * luma(light) * (f0 + .25 * rim * shine) * (1. - rough * .8) * extra.x;
-  c = c * (1. + mirrorPass * .5) + albedo * mirrorPass * .06;
+  c = c * (1. + mirrorPass * mix(.5, 1.1, gloom)) + albedo * mirrorPass * .06 * mix(1., reached, gloom);
   c = c / (1. + max(luma(c) - .5, 0.) * .8);
   c *= 1. - look.x;
   vec3 away = normalize(vec3(-v.x, .45, -v.z));
   float edge = pow(1. - clamp(dot(g, v), 0., 1.), 3.) * smoothstep(-.1, .6, dot(g, away));
-  c += (min(back, vec3(1.2)) * .8 + rimColor) * edge * extra.z * (.5 * shine + luma(albedo)) * ao;
+  c += (min(back, vec3(1.2)) * .8 + rimColor * reached) * edge * extra.z * (.5 * shine + luma(albedo)) * ao;
   c += glowColor * rim * look.y;
   c += albedo * albedo * burn;
   if (look.y > .8) c = mix(c, c * vec3(1.8, .5, .45) + glowColor * .08, .8);

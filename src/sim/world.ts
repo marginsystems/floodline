@@ -16,6 +16,7 @@ import {
   START_TIME,
 } from './route.ts'
 import { boarded, streakBonus } from './score.ts'
+import { DOOR_LEAD, spotAt, wayOut } from './sides.ts'
 import type { Gaits, Plan, Side, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
 
 export const STEP = 1 / 60
@@ -29,6 +30,7 @@ const EMPTY_WAIT = 4
 const CAUGHT_TIME = 1.7
 export const HALT_Z = -0.62
 const PANE_X = 0.31
+const DOORWAY_X = 1
 const BOARD_LENGTH = 2.3
 const EXIT_FROM = 2.9
 const EXIT_TO = -16
@@ -121,6 +123,7 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number, velo
     fromX: x,
     fromZ: z,
     along: 0,
+    walked: 0,
     halted: false,
     paused: 0,
     prying: false,
@@ -130,9 +133,11 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number, velo
 
 export function summon(world: World): void {
   const plans = world.stops[world.index]?.visitors ?? []
-  world.coming = plans.map((plan) =>
-    spawn(world, plan, laneAt(plan, plan.start), plan.start, 0, plan.tell === 'stalker' ? plan.speed : 0),
-  )
+  world.coming = plans.map((plan) => {
+    const x = plan.side === 0 ? laneAt(plan, plan.start) : spotAt(plan, 0).x
+    const yaw = plan.side === 0 ? 0 : (-plan.side * Math.PI) / 2
+    return spawn(world, plan, x, plan.start, yaw, plan.tell === 'stalker' ? plan.speed : 0)
+  })
 }
 
 const SNAG_BEATS: readonly [number, SimEvent][] = [
@@ -178,7 +183,25 @@ function moveTo(world: World, visitor: Visitor, x: number, z: number, events: Si
     events.push({ type: 'step', visitor })
 }
 
+function comeOut(visitor: Visitor, events: SimEvent[]): void {
+  if (visitor.side !== 0 && visitor.age < 0) {
+    if (visitor.age <= -DOOR_LEAD) events.push({ type: 'creak', visitor })
+    visitor.age = 0
+  }
+  visitor.x = visitor.lastX = visitor.fromX = Math.max(-DOORWAY_X, Math.min(DOORWAY_X, visitor.x))
+}
+
+function leaveRoom(world: World, visitor: Visitor, events: SimEvent[]): boolean {
+  const way = wayOut(visitor)
+  if (visitor.walked >= way) return false
+  visitor.walked += visitor.velocity * STEP
+  const { x, z } = spotAt(visitor, Math.min(visitor.walked, way))
+  moveTo(world, visitor, x, z, events)
+  return true
+}
+
 function forward(world: World, visitor: Visitor, events: SimEvent[]): void {
+  if (leaveRoom(world, visitor, events)) return
   const z = visitor.z + visitor.velocity * STEP
   moveTo(world, visitor, laneAt(visitor, z), z, events)
 }
@@ -229,7 +252,7 @@ function assail(world: World, visitor: Visitor, events: SimEvent[]): void {
 }
 
 function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void {
-  if (visitor.halted) return
+  if (visitor.halted || leaveRoom(world, visitor, events)) return
   const left = HALT_Z - visitor.z
   const brake = Math.sqrt(Math.max(0, 2 * 3 * left))
   const faster = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
@@ -266,6 +289,7 @@ function rush(world: World, visitor: Visitor, events: SimEvent[]): void {
 function callIn(world: World, events: SimEvent[]): void {
   const visitor = world.visitors.find((one) => isMonster(one) && (one.state === 'walking' || one.state === 'waiting'))
   if (!visitor || visitor.called) return
+  comeOut(visitor, events)
   if (visitor.state === 'waiting') {
     visitor.age = Math.max(0, visitor.age)
     events.push({ type: 'appear', visitor })
@@ -278,8 +302,10 @@ function callIn(world: World, events: SimEvent[]): void {
 
 function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   if (visitor.state === 'unseen') return
+  const before = visitor.age
   visitor.age += STEP
   visitor.since += STEP
+  if (visitor.side !== 0 && before <= -DOOR_LEAD && visitor.age > -DOOR_LEAD) events.push({ type: 'creak', visitor })
   if (visitor.state === 'waiting') {
     if (visitor.age < 0) return
     become(visitor, world.phase === 'exiting' || world.phase === 'escaped' ? 'leaving' : 'walking')
@@ -366,6 +392,7 @@ function shutOut(world: World, events: SimEvent[]): void {
         )
       if (taken(sideOf(visitor)) && !taken(-sideOf(visitor))) visitor.lane = -visitor.lane || -0.1
       visitor.prying = world.pries.includes(world.index)
+      comeOut(visitor, events)
       events.push({ type: 'snap', visitor })
     }
   if (world.visitors.length) {
@@ -420,6 +447,7 @@ function reachGround(world: World, events: SimEvent[]): void {
       running: false,
       pauseAt: 0,
       pause: 0,
+      side: 0,
     }
     return spawn(world, plan, exitX(lane, EXIT_FROM), EXIT_FROM, Math.PI, plan.speed)
   })

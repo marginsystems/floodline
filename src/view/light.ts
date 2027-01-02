@@ -26,6 +26,7 @@ export interface Light {
   fog: Slot<number>
   fogColor: Slot<Color>
   far: Slot<number>
+  gloom: Slot<number>
   mirrorPass: Slot<number>
   rise: Slot<number>
   ranges: Slot<Vector2>
@@ -62,6 +63,7 @@ export function createLight(from?: Light): Light {
     fog: { value: 0.04 },
     fogColor: { value: new Color(0.04, 0.055, 0.07) },
     far: { value: -15 },
+    gloom: { value: 0 },
     mirrorPass: from?.mirrorPass ?? { value: 0 },
     rise: { value: 0 },
     ranges: { value: new Vector2(1, 1) },
@@ -84,7 +86,7 @@ export function createLight(from?: Light): Light {
       shared.envMap.value = env
     },
     copy(other) {
-      for (const name of ['baseGain', 'beam', 'key', 'fog', 'far', 'flash'] as const)
+      for (const name of ['baseGain', 'beam', 'key', 'fog', 'far', 'gloom', 'flash'] as const)
         shared[name].value = other[name].value
       for (const name of ['baseTint', 'hallTint', 'lampColor', 'fogColor'] as const)
         shared[name].value.copy(other[name].value)
@@ -112,7 +114,7 @@ export function slot(value: Texture | null): Slot<Texture | null> {
 }
 
 export const COMMON = `
-uniform float baseGain, cabinGain, door, time, flash, beam, key, fog, power, mirrorPass, far, rise;
+uniform float baseGain, cabinGain, door, time, flash, beam, key, fog, power, mirrorPass, far, gloom, rise;
 #define eye (cameraPosition - vec3(0., rise, 0.))
 uniform vec4 lamps;
 uniform vec3 lampAt[4];
@@ -136,13 +138,24 @@ float lampGain(float z){
   return dot(w, lamps) / dot(w, vec4(1.));
 }
 float inside(vec3 p){ return smoothstep(-.08, .08, p.z); }
+float dusk(vec3 p){
+  float drop = max(lampAt[1].y - p.y, 0.);
+  float past = (lampAt[1].z - p.z) / (drop * .9 + 1.25);
+  float room = 1. - smoothstep(1.5, 1.85, abs(p.x));
+  return mix(1., (1. - smoothstep(.5, 1.35, past)) * mix(1., room, step(p.z, 0.)), gloom);
+}
+float scallop(vec3 p){
+  vec2 off = (vec2(p.z) - vec2(lampAt[0].z, lampAt[1].z)) / (.45 + .5 * max(lampAt[0].y - p.y, 0.));
+  float sum = exp(-off.x * off.x) + exp(-off.y * off.y);
+  return mix(1., .34 + .92 * sum, gloom * (1. - inside(p)));
+}
 vec3 hallLight(vec3 p){
   float through = mix(1., door * door * exp(-max(p.z, 0.) * .6), inside(p));
-  return hallTint * lampGain(p.z) * through;
+  return hallTint * lampGain(p.z) * through * scallop(p) * dusk(p);
 }
 vec3 baseLight(vec3 p){
   float spill = mix(1., mix(.55, 1., door), smoothstep(-4., -.1, p.z));
-  return mix(baseTint * baseGain * spill, vec3(cabinGain), inside(p));
+  return mix(baseTint * baseGain * spill * dusk(p), vec3(cabinGain), inside(p));
 }
 vec3 decodeBase(vec3 c){ return pow(max(c, 0.), vec3(power)) * ranges.x; }
 vec3 decodeHall(vec3 c){ return pow(max(c, 0.), vec3(power)) * ranges.y; }
@@ -153,13 +166,14 @@ vec3 stormLight(vec3 p){
 }
 
 float beamMask(vec3 p){
+  if (gloom > 0. && abs(p.x) > 1.52 && p.z < 0.) return 0.;
   vec3 d = p - beamAt;
   float t = -beamAt.z / min(d.z, -1e-3);
   vec3 hit = beamAt + d * t;
   float gap = .62 * door;
   float open = (1. - smoothstep(gap - .08, gap + .08, abs(hit.x))) * (1. - smoothstep(2., 2.2, hit.y));
   float cone = smoothstep(.8, .985, dot(normalize(d), normalize(vec3(-.04, -.2, -1.))));
-  float fall = 1. / (1. + dot(d, d) * .07);
+  float fall = (1. - gloom * smoothstep(4., 9., -p.z)) / (1. + dot(d, d) * .07);
   return mix(open, 1., smoothstep(-.05, .05, p.z)) * cone * fall * beam;
 }
 
@@ -168,7 +182,7 @@ vec3 applyFog(vec3 c, vec3 p){
   float dist = length(p - seen);
   float outside = max(-p.z, 0.) / max(dist, 1e-3);
   float amount = 1. - exp(-fog * dist * min(outside * 1.15, 1.));
-  vec3 air = fogColor * baseTint * baseGain + hallTint * lampGain(p.z) * .006 + stormLight(p) * .25;
+  vec3 air = (fogColor * baseTint * baseGain + hallTint * lampGain(p.z) * .006) * dusk(p) + stormLight(p) * .25;
   return mix(c, air, amount);
 }
 `

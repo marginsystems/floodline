@@ -1,11 +1,13 @@
 import { isMimic, isMonster, SILL_Z } from './route.ts'
+import { detour } from './sides.ts'
 import type { Visitor, World } from './types.ts'
 
 function eta(visitor: Visitor): number {
   const wait = Math.max(0, visitor.pause - visitor.paused)
   const speed = visitor.shown === 0 ? visitor.speed : visitor.velocity
   const goal = isMimic(visitor) ? visitor.revealAt : SILL_Z
-  return Math.max(0, -visitor.age) + wait + (goal - visitor.z) / Math.max(0.1, speed)
+  const ahead = goal - visitor.z + Math.max(0, detour(visitor) - visitor.walked)
+  return Math.max(0, -visitor.age) + wait + ahead / Math.max(0.1, speed)
 }
 
 export function pilot(world: World, margin: number): boolean {

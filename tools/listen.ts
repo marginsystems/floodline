@@ -42,6 +42,7 @@ const EVERY: readonly Scene[] = [
     staging: { tell: 'stalker', cast: 'hoodie', start: -8.5, z: -7.5, stop: 13, mood: 'alarm' },
   },
   { name: 'stuck', seconds: 8.5, snag: true },
+  { name: 'door', seconds: 4, staging: { ...calm, tell: 'none', cast: 'elder', z: 0, side: -1, closed: true } },
   { name: 'morning', seconds: 14 },
 ]
 const SCENES = EVERY.filter(({ name }) => !only || only.includes(name))

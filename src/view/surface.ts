@@ -17,6 +17,7 @@ import { mix, smooth } from '../math.ts'
 import type { Place, Surface } from './assets.ts'
 import { createDecor, DECOR, kindOf, type Decor } from './decor.ts'
 import { emptyCube, sampleField, type Vec3 } from './field.ts'
+import { leafAt, type Leaf } from './rooms.ts'
 import { partOf, type Part } from './levels.ts'
 import { COMMON, createLight, slot, withLight, type Light } from './light.ts'
 import { SHADING, VERTEX } from './shading.ts'
@@ -30,7 +31,7 @@ varying vec2 vUv, vUv1;
 uniform sampler2D colorMap, normalMap, armMap, lightBase, lightHall;
 uniform vec3 wallTint, factor;
 uniform vec2 factors;
-uniform float damp, bakedOn, cutout;
+uniform float damp, bakedOn, cutout, hinged;
 void main(){
   vec3 g = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.);
   vec4 base = texture2D(colorMap, vUv);
@@ -51,9 +52,12 @@ void main(){
     rough = mix(rough, .22 + run * .08, wet);
     n = normalize(n + vec3(0., run * wet * .05, 0.));
   }
-  vec3 hall = decodeHall(texture2D(lightHall, vUv1).rgb) * hallLight(vWorld);
+  bool back = hinged > .5 && !gl_FrontFacing;
+  vec3 toLamp = lampAt[0] - vWorld;
+  float facing = max(dot(n, normalize(toLamp)), 0.) * 5. / (1. + dot(toLamp, toLamp));
+  vec3 hall = (back ? lampColor * (.09 + facing * .8) : decodeHall(texture2D(lightHall, vUv1).rgb)) * hallLight(vWorld);
   if (key > 0. && vWorld.z < 0.) hall *= mix(1., .45 + .55 * keyLit(vWorld + g * .03), key);
-  vec3 light = decodeBase(texture2D(lightBase, vUv1).rgb) * baseLight(vWorld) + hall;
+  vec3 light = (back ? vec3(.04) : decodeBase(texture2D(lightBase, vUv1).rgb)) * baseLight(vWorld) + hall;
   light = light * bakedOn + stormLight(vWorld) * (.4 + .6 * max(-g.z, 0.) + .3 * max(g.y, 0.));
   gl_FragColor = vec4(safe(shade(vWorld, g, n, albedo, rough, metal, arm.r, light)), 1.);
 }`
@@ -105,11 +109,12 @@ void main(){
   vec3 e = texture2D(colorMap, vUv).rgb * glowTint;
   vec3 c;
   if (isHall > .5) {
-    c = e * .02 + e * strength * lampGain(vWorld.z) * hallTint;
+    float facing = clamp(dot(normalize(vNormal), normalize(eye - vWorld)), 0., 1.);
+    c = e * .02 + e * strength * lampGain(vWorld.z) * hallTint * mix(1., .3 + 1.1 * facing * facing, gloom);
   } else if (windowed > .5 && vWorld.z < -14.) {
     vec2 w = vWorld.xy;
     float rain = smoothstep(.55, .9, noise(vec2(w.x * 14., w.y * 2.5 + time * 1.2)));
-    c = e * baseTint * strength * (baseGain + flash * 3.) * (1. - rain * .12);
+    c = e * baseTint * strength * (baseGain * (1. - gloom) + flash * mix(3., .8, gloom)) * (1. - rain * .12);
   } else {
     c = e * strength * (vWorld.z > 0. ? vec3(cabinGain) : baseTint * baseGain);
   }
@@ -147,6 +152,8 @@ interface Pieces {
   cabin: Group
   plates: Group
   outside: Group
+  left: Group
+  right: Group
 }
 
 export interface Surfaces {
@@ -160,7 +167,7 @@ export interface Surfaces {
   update(): void
 }
 
-type Kept = Exclude<Part, 'shell'>
+type Kept = Exclude<Part, 'shell'> | Leaf
 
 interface Cut {
   source: MeshStandardMaterial
@@ -178,11 +185,11 @@ export function cubeSlots(): Vector3[] {
   return Array.from({ length: 6 }, () => new Vector3())
 }
 
-function cut(geometry: BufferGeometry, source: MeshStandardMaterial): Cut[] {
+function cut(geometry: BufferGeometry, source: MeshStandardMaterial, hinged: boolean): Cut[] {
   const index = geometry.getIndex()
   if (!index) return [{ source, part: 'outside', geometry }]
   const at = geometry.getAttribute('position')
-  const lists: Record<Part, number[]> = { cabin: [], plates: [], outside: [], shell: [] }
+  const lists: Record<Part | Leaf, number[]> = { cabin: [], plates: [], outside: [], shell: [], left: [], right: [] }
   for (let i = 0; i < index.count; i += 3) {
     const a = index.getX(i)
     const b = index.getX(i + 1)
@@ -191,9 +198,10 @@ function cut(geometry: BufferGeometry, source: MeshStandardMaterial): Cut[] {
     const far = Math.max(at.getZ(a), at.getZ(b), at.getZ(c))
     const low = Math.min(at.getY(a), at.getY(b), at.getY(c))
     const high = Math.max(at.getY(a), at.getY(b), at.getY(c))
-    lists[partOf(near, far, low, high)].push(a, b, c)
+    const leaf = hinged ? leafAt([a, b, c].map((n) => ({ x: at.getX(n), y: at.getY(n), z: at.getZ(n) }))) : null
+    lists[leaf ?? partOf(near, far, low, high)].push(a, b, c)
   }
-  const parts: Kept[] = ['cabin', 'plates', 'outside']
+  const parts: Kept[] = ['cabin', 'plates', 'outside', 'left', 'right']
   const used = parts.filter((part) => lists[part].length)
   if (used.length === 1 && !lists.shell.length) return [{ source, part: used[0], geometry }]
   return used.map((part) => {
@@ -223,7 +231,8 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
       const source: unknown = node.material
       if (!(source instanceof MeshStandardMaterial)) return
       for (const map of [source.map, source.normalMap, source.roughnessMap]) if (map) map.anisotropy = anisotropy
-      found.push(...cut((node as Mesh).geometry, source))
+      const hinged = place.sky === null && (source.name === 'wood' || source.name === 'steel')
+      found.push(...cut((node as Mesh).geometry, source, hinged))
     })
     cuts.set(place, found)
     return found
@@ -275,7 +284,7 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
     return { light: own, wallTint: new Color(1, 1, 1), damp: { value: 0.6 }, decor: createDecor(), probe, use }
   }
 
-  const material = (place: Place, source: MeshStandardMaterial, on: Finish): ShaderMaterial => {
+  const material = (place: Place, source: MeshStandardMaterial, on: Finish, twoSided = false): ShaderMaterial => {
     if (source.name.startsWith('lamp_'))
       return new ShaderMaterial({
         vertexShader: VERTEX,
@@ -293,7 +302,7 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
     return new ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: BAKED,
-      side: source.alphaTest > 0 ? DoubleSide : source.side,
+      side: twoSided || source.alphaTest > 0 ? DoubleSide : source.side,
       uniforms: withLight(on.light, {
         colorMap: slot(source.map ?? flat.color),
         normalMap: slot(source.normalMap ?? flat.normal),
@@ -306,6 +315,7 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
         wallTint: { value: on.wallTint },
         damp: on.damp,
         bakedOn,
+        hinged: { value: twoSided ? 1 : 0 },
         kind: { value: place.sky ? 0 : kindOf(source.name) },
         ...on.decor.uniforms,
       }),
@@ -319,10 +329,16 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
     probesOn,
     finish: (place) => finish(place, createLight(light)),
     dress(place, on, parts) {
-      const pieces: Pieces = { cabin: new Group(), plates: new Group(), outside: new Group() }
+      const pieces: Pieces = {
+        cabin: new Group(),
+        plates: new Group(),
+        outside: new Group(),
+        left: new Group(),
+        right: new Group(),
+      }
       for (const { source, part, geometry } of cutsOf(place)) {
         if (!parts.includes(part)) continue
-        const mesh = new Mesh(geometry, material(place, source, on))
+        const mesh = new Mesh(geometry, material(place, source, on, part === 'left' || part === 'right'))
         mesh.updateMatrix()
         mesh.matrixAutoUpdate = false
         pieces[part].add(mesh)

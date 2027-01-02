@@ -39,7 +39,7 @@ import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
 import { forget, picturesIn, picturesOf, warm, type Turn } from './warm.ts'
 
-export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain'
+export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain' | 'contact'
 
 interface Stage {
   ready: Promise<void>
@@ -198,6 +198,7 @@ export async function createStage(
   }
   const lens = optics.lens
   lens.grain = GRAIN
+  lens.contact = phone ? 0 : 1
 
   const sky = (storey: Storey): void => {
     const { sky: map, info } = storey.place
@@ -423,6 +424,7 @@ export async function createStage(
       if (layer === 'mirror') mirrorOn = v
       if (layer === 'live') live = v
       if (layer === 'smooth') lens.smooth = on
+      if (layer === 'contact') lens.contact = v
       if (layer === 'grain') lens.grain = GRAIN * v
     },
     handle(event, world) {
@@ -595,6 +597,7 @@ export async function createStage(
       const { actors } = front
       follow(front, here)
       follow(back, below ?? here)
+      here.doors.swing(world.visitors, dt)
       actors.place({
         world,
         blend,
@@ -633,7 +636,7 @@ export async function createStage(
         keyGoal.set(0.8, 3.2, exit - 1)
         shadows.aim.set(0, 0, -3.5)
       } else if (subject) {
-        keyGoal.set(subject.x * 0.5 + 0.75, 2.55, Math.min(-0.3, subject.z + 1.3))
+        keyGoal.set(subject.x * 0.4 + 0.95, 2.6, Math.min(-0.3, subject.z + 0.95))
         shadows.aim.set(subject.x, 0, subject.z - 0.3)
       }
       if (own.key.value < 0.02) own.keyAt.value.copy(keyGoal)
@@ -698,7 +701,7 @@ export async function createStage(
       spot.set(0, 1.5 + own.rise.value, here.place.info.exit).project(camera)
       lens.source.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5)
       lens.beyond = Math.max(2, camera.position.z - here.place.info.exit - (here.dawn ? 3 : 5))
-      lens.rays = light.door.value * (here.dawn ? 0.35 : 0.4 + own.flash.value * 0.6)
+      lens.rays = light.door.value * (here.dawn ? 0.35 : 0.4 * (1 - own.gloom.value) + own.flash.value * 0.6)
       spot.set(subject?.x ?? 0, 1.2, subject?.z ?? -5).project(camera)
       lens.centre.x = approach(lens.centre.x, mix(0.5, spot.x * 0.5 + 0.5, 0.6), 2, dt)
       lens.centre.y = approach(lens.centre.y, mix(0.52, spot.y * 0.5 + 0.5, 0.5), 2, dt)

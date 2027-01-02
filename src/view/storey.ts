@@ -2,6 +2,7 @@ import { Group } from 'three'
 import { approach, hash, mix, smooth } from '../math.ts'
 import type { Mood, Stop } from '../sim/types.ts'
 import { createAir, FALL_TIME } from './air.ts'
+import { createDoors, type Doors } from './rooms.ts'
 import type { Place } from './assets.ts'
 import { createFloor } from './floor.ts'
 import { lift } from './light.ts'
@@ -31,6 +32,7 @@ export interface Storey {
   floor: ReturnType<typeof createFloor>
   air: ReturnType<typeof createAir>
   shaft: ReturnType<typeof createShaft>
+  doors: Doors
   look: (typeof LOOKS)[Temper]
   mood: Temper
   index: number
@@ -61,9 +63,10 @@ export function createStorey(place: Place, surfaces: Surfaces, mirrors: Mirrors,
   const air = createAir(light, place.info)
   const build = dawn ? LOBBY : HALL
   const shaft = createShaft(build, light, stock)
-  const { plates, outside } = surfaces.dress(place, finish, ['plates', 'outside'])
+  const { plates, outside, left, right } = surfaces.dress(place, finish, ['plates', 'outside', 'left', 'right'])
+  const doors = createDoors(left, right)
   const group = new Group()
-  group.add(outside, plates, floor.mesh, air.group, shaft.group)
+  group.add(outside, plates, doors.group, floor.mesh, air.group, shaft.group)
   const landed = air.drips.map(() => 0)
 
   const pour = (pools: readonly Pool[]): void => {
@@ -89,6 +92,7 @@ export function createStorey(place: Place, surfaces: Surfaces, mirrors: Mirrors,
     floor,
     air,
     shaft,
+    doors,
     look: LOOKS.calm,
     mood: 'calm',
     index: -1,
@@ -98,8 +102,10 @@ export function createStorey(place: Place, surfaces: Surfaces, mirrors: Mirrors,
     settle(index, stop, stops) {
       storey.index = index
       storey.power = 0
+      doors.shut()
       storey.since = 0
       light.key.value = 0
+      light.gloom.value = dawn || index >= stops ? 0 : 1
       if (dawn) {
         dress('dawn')
         finish.damp.value = 0.15
@@ -153,6 +159,7 @@ export function createStorey(place: Place, surfaces: Surfaces, mirrors: Mirrors,
   if (dawn) storey.settle(0, null, 1)
   else {
     dress('calm')
+    light.gloom.value = 1
     pour(TITLE_POOLS)
   }
   return storey

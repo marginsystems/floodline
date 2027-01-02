@@ -14,6 +14,8 @@ export interface Stride {
 }
 export type Gaits = Readonly<Record<Cast, Readonly<Record<Gait, Stride>>>>
 
+export type Room = -1 | 0 | 1
+
 export interface Plan {
   cast: Cast
   tell: Tell
@@ -25,6 +27,7 @@ export interface Plan {
   running: boolean
   pauseAt: number
   pause: number
+  side: Room
 }
 
 export interface Stop {
@@ -62,6 +65,7 @@ export interface Visitor extends Plan {
   fromX: number
   fromZ: number
   along: number
+  walked: number
   halted: boolean
   paused: number
   prying: boolean
@@ -119,6 +123,7 @@ export type SimEvent =
   | { type: 'push'; side: Side }
   | { type: 'flicker' }
   | { type: 'arrive'; stop: Stop }
+  | { type: 'creak'; visitor: Visitor }
   | { type: 'appear'; visitor: Visitor }
   | { type: 'step'; visitor: Visitor }
   | { type: 'reveal'; visitor: Visitor }

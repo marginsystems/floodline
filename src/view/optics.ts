@@ -19,7 +19,7 @@ import {
 } from 'three'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import type { Light, Uniforms } from './light.ts'
-import { DOWN, FINISH, GRADE, SCREEN, SHAFTS, UP } from './post.ts'
+import { CONTACT, DOWN, FINISH, GRADE, SCREEN, SHAFTS, UP } from './post.ts'
 import { picturesIn, type Oven } from './warm.ts'
 
 export const MAIN_ONLY = 1
@@ -43,6 +43,7 @@ interface Lens {
   source: Vector2
   rays: number
   beyond: number
+  contact: number
 }
 
 export interface Report {
@@ -131,6 +132,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const blur = down.slice(0, 4)
   const up = chain(4)
   const shafted = flatTarget()
+  const nestled = flatTarget()
   const graded = flatTarget()
   const smoothed = flatTarget()
   const smaa = new SMAAPass()
@@ -155,12 +157,15 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
     source: new Vector2(0.5, 0.5),
     rays: 0,
     beyond: 10,
+    contact: 1,
   }
   const grade = {
     frame: { value: target.texture },
     depth: { value: target.depthTexture },
     glow: { value: up[0].texture },
     shafts: { value: shafted.texture },
+    contact: { value: nestled.texture },
+    grounded: { value: 1 },
     rays: { value: 0 },
     pixel: { value: new Vector2() },
     clip: { value: new Vector2() },
@@ -184,6 +189,8 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
     reach: { value: 0.7 },
     beyond,
   })
+  const cone = { value: new Vector2(1, 1) }
+  const nestle = pass(CONTACT, { depth: grade.depth, clip: grade.clip, cone })
   const grain = { value: 0 }
   const split = { value: 0 }
   const finish = pass(FINISH, { time: light.time, grain, split })
@@ -294,6 +301,10 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
         run(grow, i === up.length - 1 ? down[i + 1] : up[i + 1], up[i])
       }
       grade.clip.value.set(camera.near, camera.far)
+      const half = Math.tan((camera.fov * Math.PI) / 360)
+      cone.value.set(half * camera.aspect, half)
+      grade.grounded.value = lens.contact
+      if (lens.contact > 0) run(nestle, target, nestled)
       beyond.value = lens.beyond
       if (lens.rays > 0.01) run(shaft, down[1], shafted)
       for (const name of GRADE_KEYS) grade[name].value = lens[name]
@@ -329,6 +340,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       down.forEach((t, i) => fit(t, w, h, i + 1))
       up.forEach((t, i) => fit(t, w, h, i + 1))
       fit(shafted, w, h, 2)
+      fit(nestled, w, h, 1)
       graded.setSize(w, h)
       smoothed.setSize(w, h)
       smaa.setSize(w, h)
@@ -369,6 +381,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       for (const t of down) t.dispose()
       for (const t of up) t.dispose()
       shafted.dispose()
+      nestled.dispose()
       graded.dispose()
       smoothed.dispose()
       smaa.dispose()
@@ -378,6 +391,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       grow.material.dispose()
       tone.material.dispose()
       shaft.material.dispose()
+      nestle.material.dispose()
       finish.material.dispose()
       renderer.dispose()
     },

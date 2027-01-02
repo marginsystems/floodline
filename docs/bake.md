@@ -107,6 +107,8 @@ One range per group is shared by its lightmap, floor map and field. It is the la
 
 ## Lighting and settings
 
+The targets below describe the baked files, and `tools/bake/verify.py` checks them. They are not the picture on the screen. The even lane and the lit window are the neutral starting point, and in the corridor `dusk` and `scallop` in `src/view/light.ts` reshape them into two pools of light and a black far end (see Rendering in `docs/notes.md`). Change the mood there and leave the bake alone.
+
 - Cabin, in `base` of both sets: a wide warm area light under the ceiling lamp and a second soft one at the back wall. The walls stay dark through their low albedo, while the light field in the cabin remains bright enough for the doors and the notice.
 - Corridor `base`: a cool area light in front of the end window with a 100 degree spread, two faint cool fill lights and one red emergency light.
 - Corridor `hall`: warm light. Each of the first two fixtures has three broad spot lights, one down and one across to each wall; the first fixture runs at 75%. The two far fixtures have one weak spot each.
