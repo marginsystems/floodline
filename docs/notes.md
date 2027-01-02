@@ -148,6 +148,19 @@ Thunder follows each lightning flash after 0.25 to 1.85 s, sooner and louder for
 
 Open Web Arcade serves the build from a subfolder inside a sandboxed frame. The top left corner stays clear for its menu chip. Scores go to the `rescue` board whenever the elevator leaves a floor with a better score, and at the end of a run. Runs with `?debug` or `?autoplay` send nothing.
 
+## Window sizes
+
+On the arcade's page the game gets about 793 x 446 pixels in a browser 1,280 wide, 857 x 482 at 1,366, 966 x 543 at 1,536 and 1,083 x 609 at 1,720. Safari on an iPhone leaves about 390 x 620 upright. `src/style.css` has four layouts:
+
+| Window | Layout |
+| --- | --- |
+| over 700 px wide, over 580 px high | the full notice |
+| over 700 px wide, at most 580 px high | the same four signs in smaller type, without the introduction and the closing note. The full notice ends 430 px from the top and a spoken line needs another 122 px, so in a window lower than 552 px the line lay on the last sign |
+| over 700 px wide, at most 420 px high | for a phone on its side: no floor ladder, no heading on the notice, all faces in one row at the end |
+| at most 700 px wide, and touch screens over 580 px high | the signs in short words across the top, a large button at the bottom |
+
+`node tools/fit.ts` opens the built game at eight sizes, shows every line a visitor can say and every message of the route, and fails when two parts of the overlay cover each other or leave the window. Run it after any change to the overlay. It draws the scene once for each picture, because a machine without a graphics card needs most of a second for every frame.
+
 ## Measured
 
 `?debug` exposes `window.floodline`, and `?autoplay` plays by itself for measurements. `?clean` hides the overlay.

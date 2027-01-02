@@ -708,7 +708,7 @@ h1 {
 #go:hover:not(:disabled) {
   background: #d23c22;
 }
-@media (min-width: 701px) and (pointer: fine) {
+@media (min-width: 701px) and (pointer: fine), (min-width: 701px) and (max-height: 580px) {
   #close {
     left: auto;
     right: 20px;
@@ -727,7 +727,12 @@ h1 {
     transform: scale(0.96);
   }
 }
-@media (max-width: 700px), (pointer: coarse) {
+@media (pointer: coarse) {
+  kbd {
+    display: none;
+  }
+}
+@media (max-width: 700px), (pointer: coarse) and (min-height: 581px) {
   kbd {
     display: none;
   }
@@ -800,19 +805,15 @@ h1 {
     font-size: 22px;
   }
   #awards {
-    left: auto;
     right: 16px;
-    top: 54px;
-    align-items: flex-end;
+    top: 50px;
     gap: 4px;
   }
   .award {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
+    gap: 6px;
   }
   .award b {
-    font-size: 16px;
+    font-size: 14px;
   }
   .award span {
     font-size: 10px;
@@ -835,6 +836,12 @@ h1 {
   .said {
     font-size: 16px;
   }
+  #go,
+  #again {
+    padding: 15px 16px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
   #card.over #tally {
     gap: 12px 14px;
   }
@@ -856,6 +863,105 @@ h1 {
     width: 44px;
     height: 44px;
     font-size: 30px;
+  }
+}
+@media (min-width: 701px) and (max-height: 580px) {
+  #card.over {
+    background: linear-gradient(
+      90deg,
+      rgba(12, 9, 6, 0.93),
+      rgba(12, 9, 6, 0.8) calc(9vw + 420px),
+      rgba(12, 9, 6, 0) calc(9vw + 640px)
+    );
+  }
+  #hint {
+    top: 16px;
+    max-width: calc(100vw - 530px);
+    font-size: 17px;
+  }
+  #notice {
+    width: 208px;
+    padding-bottom: 10px;
+  }
+  #notice h2 {
+    margin-bottom: 8px;
+    padding: 5px 0 4px;
+    font-size: 13px;
+  }
+  #notice p {
+    display: none;
+  }
+  #signs {
+    gap: 5px;
+    padding: 0 12px;
+  }
+  .sign {
+    font-size: 13px;
+  }
+  .line {
+    gap: 5px;
+    padding: 8px 14px 9px;
+  }
+  .said {
+    font-size: 18px;
+  }
+}
+@media (min-width: 701px) and (max-height: 420px) {
+  #descent,
+  #notice h2 {
+    display: none;
+  }
+  #notice {
+    top: 106px;
+    padding-top: 10px;
+  }
+  #hint {
+    max-width: 250px;
+  }
+  #voice {
+    bottom: 12px;
+  }
+  #card,
+  #card.over {
+    gap: 8px;
+  }
+  h1,
+  #card.over h1,
+  #card.dead h1 {
+    font-size: 34px;
+  }
+  #body {
+    font-size: 15px;
+  }
+  #rules {
+    gap: 2px;
+    font-size: 15px;
+  }
+  #card > *,
+  #card.over > *,
+  #card.dead > * {
+    max-width: 600px;
+  }
+  .count.total {
+    flex-basis: auto;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .value,
+  #card.over .count:not(.total) .value {
+    font-size: 22px;
+  }
+  #card #faces {
+    grid-template-columns: repeat(14, 36px);
+    gap: 4px;
+  }
+  .face {
+    width: 36px;
+    height: 45px;
+  }
+  .actions {
+    margin-top: 4px;
   }
 }
 #paused {
