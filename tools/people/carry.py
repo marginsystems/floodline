@@ -208,8 +208,8 @@ def cane_walk(held, clip, phase=0.0, duty=0.55, x=0.3, z=0.12, lift=0.06):
             a, b = zc - span / 2, zc + span / 2
             m0 = -travel * per * (1 - duty)
             h00, h10, h01, h11 = 2 * v ** 3 - 3 * v ** 2 + 1, v ** 3 - 2 * v ** 2 + v, -2 * v ** 3 + 3 * v ** 2, v ** 3 - v ** 2
-            tz = h00 * a + h10 * m0 * 0.5 + h01 * b + h11 * m0 * 0.5
-            ty = lift * np.sin(np.pi * v) ** 0.8
+            tz = h00 * a + h10 * m0 + h01 * b + h11 * m0
+            ty = lift * np.sin(np.pi * v) ** 1.5
         tips[i] = [xs, ty, tz]
     want = sh + np.array([0.06 * g, -clip.rig.arm * 0.85, 0.16])
     want[:, 2] += (tips[:, 2] - zc) * 0.45

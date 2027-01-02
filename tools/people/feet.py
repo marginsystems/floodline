@@ -1,6 +1,13 @@
 import numpy as np
-from kin import X, Y, Z, FPS, T, apply, unit, rot, heading, part, mix, smooth, blur, mean_rot, ramp
+from kin import X, Y, Z, FPS, T, apply, unit, rot, heading, part, mix, smooth, blur, mean_rot, ramp, between
 from rig import INDEX, SIDES, SIGN, leg_ik
+
+REACH = 0.985
+CALM = 4
+CARRY = 4
+KNEE = 2.0
+WALK_PACE = 2.0
+WALK_LIFT = 0.03
 
 
 def travel(clip, i):
@@ -41,7 +48,7 @@ def detect(body, clip, s, cycles=1):
         seg = rel[win]
         end_i = int(np.argmin(seg))
         thr = max(0.35, 0.4 * clip.speed)
-        hthr = 0.05
+        hthr = WALK_LIFT if clip.speed < WALK_PACE else 0.05
         on = (v[win] < thr) & (low[win] < low.min() + hthr)
         idx = np.flatnonzero(on[:max(end_i + 3, 4)])
         if len(idx) >= 2:
@@ -116,6 +123,10 @@ def flatten_toes(body, clip):
         clip.W[:, t] = rot(axis, bend) @ clip.W[:, f]
 
 
+def leaving(t, m):
+    return np.where(t < m, t * (1 - t / m) ** 2, 0.0)
+
+
 def spread_offsets(off, mask):
     n = len(off)
     out = off.copy()
@@ -126,8 +137,13 @@ def spread_offsets(off, mask):
         a, b = fixed[q], fixed[(q + 1) % len(fixed)]
         gap = (b - a) % n or n
         if gap > 1:
-            t = smooth(np.arange(1, gap) / gap)[:, None]
-            out[(a + np.arange(1, gap)) % n] = off[a] * (1 - t) + off[b] * t
+            k = np.arange(1, gap)
+            t = smooth(k / gap)[:, None]
+            m = min(CARRY, gap / 2)
+            start = off[a] - off[a - 1] if mask[a - 1] else np.zeros(3)
+            end = off[(b + 1) % n] - off[b] if mask[(b + 1) % n] else np.zeros(3)
+            out[(a + k) % n] = (off[a] * (1 - t) + off[b] * t + start * leaving(k, m)[:, None]
+                                - end * leaving(gap - k, m)[:, None])
     return out
 
 
@@ -144,20 +160,38 @@ def reach_drop(clip, goals, limit=0.985):
     return drop
 
 
-def settle(clip, goals, limit=0.985, sigma=2.0):
+def envelope(x, r, loop=True):
+    from scipy.ndimage import convolve1d, maximum_filter1d
+    mode = 'wrap' if loop else 'nearest'
+    w = np.hanning(2 * r + 3)[1:-1]
+    return convolve1d(maximum_filter1d(x, 2 * r + 1, mode=mode), w / w.sum(), mode=mode)
+
+
+def knee_side(clip, s, goal):
+    h, k, e = (clip.j(s + b) for b in ('UpLeg', 'Leg', 'Foot'))
+    line = unit(e - h)
+    out = k - h + apply(clip.w(s + 'UpLeg'), Z) * 0.01
+    out = blur(out - line * (out * line).sum(-1, keepdims=True), KNEE, clip.loop)
+    return apply(between(e - h, goal - h), out)
+
+
+def settle(clip, goals, limit=REACH, sigma=2.0, even=False):
     from scipy.ndimage import maximum_filter1d
     drop = reach_drop(clip, goals, limit)
     if drop.max() > 0:
-        mode = 'wrap' if clip.loop else 'nearest'
-        wide = maximum_filter1d(drop, int(sigma * 3) | 1, mode=mode)
-        sm = np.maximum(blur(wide, sigma, clip.loop), drop)
+        if even:
+            sm = envelope(drop, CALM, clip.loop)
+        else:
+            mode = 'wrap' if clip.loop else 'nearest'
+            wide = maximum_filter1d(drop, int(sigma * 3) | 1, mode=mode)
+            sm = np.maximum(blur(wide, sigma, clip.loop), drop)
         clip.P[:, 1] -= sm
     for s in SIDES:
-        leg_ik(clip, s, goals[s])
+        leg_ik(clip, s, goals[s], knee_side(clip, s, goals[s]) if even else None)
     return float(drop.max())
 
 
-def plant(body, clip, cycles=1, spans=None, clearance=0.012, lock=1.0, limit=0.99):
+def plant(body, clip, cycles=1, spans=None, clearance=0.012, lock=1.0, limit=REACH):
     n = len(clip)
     ground(body, clip, 10)
     spans = spans or {s: detect(body, clip, s, cycles) for s in SIDES}
@@ -194,7 +228,7 @@ def plant(body, clip, cycles=1, spans=None, clearance=0.012, lock=1.0, limit=0.9
                              for i in range(n)]) if mask.any() else np.full(n, 9)
             off[:, 1] += np.where(mask, 0, np.maximum(lift * np.minimum(1, 0.5 + dist / 4), -low))
         goals[s] = ank + off
-    drop = settle(clip, goals, limit)
+    drop = settle(clip, goals, limit, even=True)
     clip.meta['spans'] = spans
     clip.meta['drop'] = drop
     return clip
@@ -271,5 +305,5 @@ def stride(body, clip, scale=1.0, width=0.0, lift=1.0):
         a[:, 1] = base + (a[:, 1] - base) * lift
         goals[s] = a
     clip.speed *= scale
-    settle(clip, goals, 0.995)
+    settle(clip, goals, 0.995, even=True)
     return clip

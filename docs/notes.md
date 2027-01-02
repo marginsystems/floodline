@@ -143,7 +143,7 @@ Open Web Arcade serves the build from a subfolder inside a sandboxed frame. The 
 
 At 1280 x 720 both targets ran at full size with 4x MSAA. The lobby at the end, the heaviest view, took about 100 draw calls and 440,000 triangles across all passes. The corridor with two figures took about 130 draw calls and 145,000 triangles. Frame rate on a real graphics card has not been measured.
 
-Every character material has base colour, normal and roughness maps at 1024 pixels. In the running game, `tools/gait.ts` measured 0.2 to 1.2 cm of toe travel per walk cycle while a foot was down.
+Every character material has base colour, normal and roughness maps at 1024 pixels. In the running game, `tools/gait.ts` measured 0.5 to 1.5 cm of toe travel per walk cycle while a foot was down.
 
 Share of pixels that flicker, measured by `tools/shimmer.ts` at 1280 x 720 without grain:
 

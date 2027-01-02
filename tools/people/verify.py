@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 from PIL import Image
 import cast
-from kin import from_quat, apply
+from kin import T, from_quat, to_vec, apply
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.environ.get('PEOPLE_OUT', os.path.join(ROOT, 'public', 'people'))
@@ -19,6 +19,8 @@ BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'Jaw'] + [
 CLIPS = {'walk', 'run', 'idle', 'knock', 'creep', 'lunge'}
 SPEEDS = {'walk': (0.85, 1.95), 'run': (2.55, 3.85), 'creep': (0.98, 1.85)}
 LENGTHS = {'idle': (3, 6), 'knock': (1.4, 3.1), 'lunge': (0.8, 1.2)}
+LIMBS = [s + b for s in ('Left', 'Right') for b in ('Arm', 'ForeArm', 'UpLeg', 'Leg')]
+MOST_JOLT = 180
 MORPHS = ['fear', 'scream', 'blink']
 TYPES = {5126: np.float32, 5123: np.uint16, 5122: np.int16, 5121: np.uint8, 5125: np.uint32}
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
@@ -115,6 +117,17 @@ def slide(S, side, speed):
     return worst
 
 
+def jolt(f, tr):
+    worst, where = 0.0, ''
+    for b in LIMBS:
+        R = from_quat(tr[(f.index[b], 'rotation')][:-1])
+        turn = to_vec(T(R) @ np.roll(R, -1, 0)) * 30
+        peak = np.linalg.norm(turn - np.roll(turn, 1, 0), axis=-1).max() * 30
+        if peak > worst:
+            worst, where = peak, b
+    return worst, where
+
+
 def one(cid, info):
     f = File(os.path.join(OUT, f'{cid}.glb'))
     g = f.g
@@ -166,7 +179,10 @@ def one(cid, info):
             check(ahead > 0, f'{cid} {name}: left foot is behind at phase 0')
             d = max(slide(S, s[0][:, 0] > 0, c['speed']), slide(S, s[0][:, 0] < 0, c['speed']))
             check(d < 0.03, f'{cid} {name}: sole slides {d:.4f}')
-            row.append(f'{name} {c["speed"]:.2f} m/s slide {d * 1000:.1f} mm')
+            peak, limb = jolt(f, tr)
+            if name == 'walk':
+                check(peak <= MOST_JOLT, f'{cid} walk: {limb} jolts with {peak:.0f} rad/s2')
+            row.append(f'{name} {c["speed"]:.2f} m/s slide {d * 1000:.1f} mm jolt {peak:.0f} {limb}')
         else:
             lo, hi = LENGTHS[name]
             check(lo <= c['duration'] <= hi, f'{cid} {name}: length {c["duration"]}')

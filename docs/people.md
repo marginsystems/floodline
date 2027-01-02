@@ -93,6 +93,9 @@ Clips are sampled at 30 frames a second and play in place. Horizontal travel is 
 - To reach a target speed, part of the change goes into stride length and the rest into tempo. Several captured gaits are much slower than the game needs. Where stretching would look wrong, the upper body of the 100STYLE take is put on the legs of a Rocketbox walk.
 - Contact spans are found from sole height and sole speed. Inside each span the lowest sole points are locked to the ground and the leg follows by IK.
 - Idles are 3.5 to 5.5 seconds of a Rocketbox nervous idle whose ends match and whose torso stays mostly forward. Torso twist and arm travel are limited, and glances and breathing are added.
+- The hips sink just enough to keep both legs short of straight. The drop follows a smooth curve that always covers what the legs need, so a knee never hits its limit in a single frame.
+- On a nearly straight leg the direction of the knee is mostly noise. Every correction used to take that direction over and bend the leg into it, which swung the knee sideways for one frame. `knee_side()` averages the direction over neighbouring frames, and a well bent knee counts for more than a straight one.
+- A foot counts as planted while its sole is at most 3 cm above the lowest point of the walk, 5 cm in a run. A larger value in walks held the nurse's toes down after they had left the floor and straightened the knee.
 - Knocks repeat one burst from `knock_door` with a longer, harder stroke. The clip is mirrored when the right hand is occupied.
 - Lunges and the stalker's idle are authored in code. The stalker's `walk` and `creep` are the same gait.
 
@@ -102,7 +105,7 @@ Speeds are in m/s. Captured speed is that of the source after scaling to the cha
 
 | Id | Clip | Source | Length | Speed | Captured speed | Steps | Drift | Slide |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `nurse` | `walk` | Rocketbox `f_walk_fast_01` | 1.00 s | 1.62 | 1.53 | 0, 0.533 | 0.9 | 0.4 |
+| `nurse` | `walk` | Rocketbox `f_walk_fast_01` | 1.00 s | 1.62 | 1.53 | 0, 0.533 | 1.0 | 0.4 |
 | `nurse` | `run` | Rocketbox `f_run_neutral_01` | 0.70 s | 3.26 | 2.77 | 0, 0.476 | 2.2 | 2.2 |
 | `nurse` | `creep` | Rocketbox `f_walk_neutral` + upper body of 100STYLE `Zombie_FW` | 1.27 s | 1.21 | 1.29 | 0, 0.474 | 1.8 | 1.5 |
 | `clerk` | `walk` | Rocketbox `m_walk_neutral` + upper body of 100STYLE `Depressed_FW` | 1.17 s | 1.12 | 1.40 | 0, 0.486 | 1.0 | 1.4 |
@@ -110,19 +113,19 @@ Speeds are in m/s. Captured speed is that of the source after scaling to the cha
 | `clerk` | `creep` | 100STYLE `Stiff_FW` (frames 793 to 859) | 0.93 s | 1.16 | 0.69 | 0, 0.5 | 0.5 | 1.5 |
 | `elder` | `walk` | 100STYLE `WalkingStickRight_FW` (frames 686 to 770) + upper body of 100STYLE `Old_FW` | 1.10 s | 0.91 | 0.84 | 0, 0.485 | 0.3 | 2.1 |
 | `elder` | `run` | Rocketbox `m_run_slow_01` | 0.73 s | 2.64 | 2.41 | 0, 0.455 | 2.0 | 1.6 |
-| `elder` | `creep` | 100STYLE `Morris_FW` (frames 652 to 726) | 1.20 s | 1.31 | 1.25 | 0, 0.5 | 0.9 | 1.5 |
+| `elder` | `creep` | 100STYLE `Morris_FW` (frames 652 to 726) | 1.20 s | 1.31 | 1.25 | 0, 0.5 | 0.6 | 0.3 |
 | `guard` | `walk` | 100STYLE `Heavyset_FW` (frames 818 to 896) | 1.17 s | 1.19 | 0.89 | 0, 0.514 | 1.8 | 1.5 |
-| `guard` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.33 | 3.08 | 0, 0.455 | 0.8 | 1.7 |
-| `guard` | `creep` | Rocketbox `m_walk_fast_01` + upper body of 100STYLE `Robot_FW` | 1.17 s | 1.25 | 1.50 | 0, 0.486 | 2.1 | 3.3 |
+| `guard` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.33 | 3.08 | 0, 0.455 | 0.8 | 1.8 |
+| `guard` | `creep` | Rocketbox `m_walk_fast_01` + upper body of 100STYLE `Robot_FW` | 1.17 s | 1.25 | 1.50 | 0, 0.486 | 2.1 | 3.4 |
 | `hoodie` | `walk` | 100STYLE `HandsInPockets_FW` (frames 623 to 703) | 1.20 s | 1.16 | 0.95 | 0, 0.528 | 1.0 | 2.2 |
 | `hoodie` | `run` | Rocketbox `m_run_neutral_01` (mirrored) | 0.67 s | 3.49 | 2.88 | 0, 0.5 | 2.3 | 1.6 |
 | `hoodie` | `creep` | 100STYLE `BentForward_FW` (frames 599 to 663) | 1.00 s | 1.19 | 0.95 | 0, 0.5 | 0.4 | 0.7 |
 | `courier` | `walk` | 100STYLE `Rushed_FW` (frames 425 to 471) | 0.83 s | 1.77 | 2.07 | 0, 0.56 | 1.4 | 3.1 |
 | `courier` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.38 | 3.08 | 0, 0.455 | 1.3 | 1.4 |
 | `courier` | `creep` | 100STYLE `DragRightLeg_FW` (frames 871 to 953) | 0.97 s | 1.09 | 0.52 | 0, 0.517 | 0.9 | 1.4 |
-| `lady` | `walk` | Rocketbox `f_walk_self-assured` | 1.17 s | 1.24 | 1.15 | 0, 0.486 | 0.8 | 1.4 |
+| `lady` | `walk` | Rocketbox `f_walk_self-assured` | 1.17 s | 1.24 | 1.15 | 0, 0.486 | 0.8 | 1.5 |
 | `lady` | `run` | Rocketbox `f_run_neutral` | 0.83 s | 3.16 | 3.16 | 0, 0.48 | 0.9 | 1.4 |
-| `lady` | `creep` | Rocketbox `f_walk_neutral_01` + upper body of 100STYLE `LeanBack_FW` | 1.23 s | 1.15 | 1.21 | 0, 0.486 | 0.4 | 2.9 |
+| `lady` | `creep` | Rocketbox `f_walk_neutral_01` + upper body of 100STYLE `LeanBack_FW` | 1.23 s | 1.15 | 1.21 | 0, 0.486 | 0.4 | 2.8 |
 | `worker` | `walk` | 100STYLE `LimpRight_FW` (frames 611 to 673) | 0.93 s | 1.03 | 0.63 | 0, 0.643 | 0.6 | 0.8 |
 | `worker` | `run` | Rocketbox `m_run_injured` + left arm of Rocketbox `m_run_neutral` | 0.73 s | 2.88 | 3.45 | 0, 0.455 | 1.9 | 2.1 |
 | `worker` | `creep` | Rocketbox `m_walk_drunk` | 1.03 s | 1.21 | 0.79 | 0, 0.484 | 1.3 | 1.9 |
@@ -130,7 +133,9 @@ Speeds are in m/s. Captured speed is that of the source after scaling to the cha
 | `stalker` | `run` | Rocketbox `m_run_neutral_01` | 0.80 s | 3.57 | 3.39 | 0, 0.5 | 1.0 | 1.4 |
 | `stalker` | `creep` | 100STYLE `LimpLeft_FW` (frames 5368 to 5442) | 1.07 s | 1.25 | 0.68 | 0, 0.375 | 0.8 | 2.5 |
 
-The worst drift is 2.3 mm and the worst slide 3.3 mm. In a separate check in Three.js 0.180 that follows a single sole vertex, the worst slide was 4.3 mm and no vertex went more than 4.1 mm below the floor. Feet in `idle` and `knock` are locked in place. No prop entered the legs in any measured clip.
+The worst drift is 2.3 mm and the worst slide 3.4 mm. Feet in `idle` and `knock` are locked in place. No prop entered the legs in any measured clip.
+
+`verify.py` also prints the jolt of every gait, the largest change in turning speed of a limb between two frames, and fails a walk above 180 rad/s². Before the knees were steadied the worst walks reached 639 (courier), 456 (elder), 393 (nurse) and 389 (hoodie). Now the worst is 166. Runs reach 147 to 412, mostly as a foot lands.
 
 | Id | `idle` | `knock` | `lunge` |
 | --- | --- | --- | --- |
