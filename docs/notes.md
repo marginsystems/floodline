@@ -6,6 +6,8 @@ What the code cannot say by itself: reasons, measured numbers and traps. One hea
 
 The rules run 60 steps a second. A frame draws between the last two steps, so movement stays smooth on a 144 Hz screen. After a stall the loop catches up by at most a tenth of a second instead of running many steps at once.
 
+The messages, the awards and the spoken lines of the overlay follow the same clock, `world.tick * STEP`. They wait while the game is paused and do not run out early on a slow device. `src/view/caption.ts` times the message in the middle of the screen: a new one waits until the old one has faded.
+
 ## Rules
 
 Chance comes from the seed handed to `createWorld`. The same seed and the same presses give the same run, which makes replays and the tests possible.

@@ -2,6 +2,7 @@ import { FIRST_FLOOR, GROUND_FLOOR, isMimic, isMonster } from '../sim/route.ts'
 import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score.ts'
 import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
 import { STEP } from '../sim/world.ts'
+import { createCaption } from './caption.ts'
 import { floorName } from './levels.ts'
 import { greeting, lineFor, type Moment } from './lines.ts'
 import { SIGNS, type Sign } from './signs.ts'
@@ -200,32 +201,15 @@ export function createHud(): Hud {
   const car = make('b', 'car')
   descent.append(...rungs, car)
   text('#signs').append(...SIGNS.map(entry))
-  let timer = 0
-  let swap = 0
+  const caption = createCaption()
   let pending = ''
   let marked = ''
   let rolls: Roll[] = []
 
-  const say = (line: string, seconds = 3.5, bad = false): void => {
-    clearTimeout(timer)
-    clearTimeout(swap)
-    const show = (): void => {
-      hint.textContent = line
-      hint.classList.toggle('bad', bad)
-      hint.classList.add('shown')
-      timer = window.setTimeout(() => hint.classList.remove('shown'), seconds * 1000)
-    }
-    if (hint.classList.contains('shown')) {
-      hint.classList.remove('shown')
-      swap = window.setTimeout(show, 250)
-    } else show()
-  }
-  const hush = (): void => {
-    clearTimeout(timer)
-    clearTimeout(swap)
-    hint.classList.remove('shown')
-  }
   const clock = (world: World): number => world.tick * STEP
+  const say = (world: World, text: string, seconds: number, bad = false): void => {
+    caption.say({ text, seconds, bad }, clock(world))
+  }
   const speak = (world: World, visitor: Visitor, moment: Moment): void => {
     const line = lineFor(world, visitor, moment)
     if (!line) return
@@ -265,7 +249,7 @@ export function createHud(): Hud {
     card.classList.toggle('dead', dead)
     card.classList.toggle('over', !dead)
     card.classList.add('shown')
-    hush()
+    caption.hush(clock(world))
   }
   const write = (element: HTMLElement, value: string): boolean => {
     if (element.textContent === value) return false
@@ -322,16 +306,17 @@ export function createHud(): Hud {
           greeted.clear()
           awards.tick(Infinity)
           voice.tick(Infinity)
+          caption.reset()
           break
         case 'leave':
           card.classList.remove('shown')
           voice.clear(clock(world) + 0.6)
-          if (world.index === world.stops.length - 1) say('One more floor.', 2.2)
+          if (world.index === world.stops.length - 1) say(world, 'One more floor.', 2.2)
           break
         case 'arrive':
           pending = event.stop.hint
           if (pending && !event.stop.visitors.some(isMimic)) {
-            say(pending, world.index === 0 ? 4 : 2.6)
+            say(world, pending, world.index === 0 ? 4 : 2.6)
             pending = ''
           }
           break
@@ -344,7 +329,7 @@ export function createHud(): Hud {
           speak(world, event.visitor, 'thanks')
           break
         case 'close': {
-          if (hint.classList.contains('bad')) hush()
+          if (caption.bad) caption.hush(clock(world))
           pending = ''
           const left = world.visitors.find((v) => v.state === 'barred' && !isMonster(v))
           const caughtOut = world.visitors.find((v) => v.state === 'barred' && isMimic(v))
@@ -356,12 +341,17 @@ export function createHud(): Hud {
           if (event.monsters > 0)
             awards.add(award(event.monsters * BARRED_POINTS, 'Kept out'), clock(world), AWARD_TIME)
           if (event.bonus > 0) awards.add(award(event.bonus, `${world.streak} in a row`), clock(world), AWARD_TIME)
-          if (event.people > 0) say(event.people > 1 ? 'You left them behind.' : 'You left someone behind.', 2.2, true)
+          if (event.people > 0)
+            say(world, event.people > 1 ? 'You left them behind.' : 'You left someone behind.', 2.2, true)
           else if (event.stranded > 0)
-            say(event.stranded > 1 ? 'No way to reach the ones behind it.' : 'No way to reach the one behind it.', 2.6)
+            say(
+              world,
+              event.stranded > 1 ? 'No way to reach the ones behind it.' : 'No way to reach the one behind it.',
+              2.6,
+            )
           break
         case 'caught':
-          hush()
+          caption.hush(clock(world))
           awards.clear(clock(world))
           voice.clear(clock(world))
           break
@@ -369,7 +359,7 @@ export function createHud(): Hud {
           open([`Floor ${Math.round(world.floor)}`, 'It got in', lesson(world), 'Retry this floor'], world, true)
           break
         case 'ground':
-          say(world.saved.length ? 'Ground floor. Everyone out.' : 'Ground floor.', 3.5)
+          say(world, world.saved.length ? 'Ground floor. Everyone out.' : 'Ground floor.', 3.5)
           break
         case 'escaped': {
           const n = world.saved.length
@@ -387,7 +377,7 @@ export function createHud(): Hud {
       document.body.classList.toggle('ready', world.phase === 'open')
       document.body.classList.toggle('opening', world.phase === 'opening')
       if (pending && world.visitors.some((v) => isMimic(v) && v.state === 'walking' && v.age > 1 && v.z > -6.5)) {
-        say(pending, 4.5, true)
+        say(world, pending, 4.5, true)
         pending = ''
       }
       for (const visitor of world.visitors) {
@@ -400,6 +390,10 @@ export function createHud(): Hud {
       if (world.phase === 'dead' || world.phase === 'escaped') for (const roll of rolls) roll(world.clock)
       awards.tick(clock(world))
       voice.tick(clock(world))
+      caption.tick(clock(world))
+      write(hint, caption.text)
+      hint.classList.toggle('bad', caption.bad)
+      hint.classList.toggle('shown', caption.shown)
       write(points, String(score(world)))
       document.body.classList.toggle('leaving', world.phase === 'exiting')
       const was = floor.textContent

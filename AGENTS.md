@@ -30,7 +30,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `src/view/storey.ts`, `levels.ts`, `shaft.ts` | the floors that slide past during the ride and the wall between them |
 | `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
 | `src/view/optics.ts`, `post.ts`, `shadows.ts` | render targets, anti-aliasing, grade and live shadows |
-| `src/view/hud.ts`, `lines.ts`, `signs.ts` | the overlay, what visitors say and the signs on the notice |
+| `src/view/hud.ts`, `caption.ts`, `lines.ts`, `signs.ts` | the overlay, its messages, what visitors say and the signs on the notice |
 | `src/input.ts`, `src/loop.ts`, `src/audio.ts`, `src/main.ts` | the one button, the clock, sound, and what ties the parts together |
 | `src/arcade.ts` | sends scores to the Open Web Arcade leaderboard |
 | `src/debug.ts` | staging helpers behind `?debug`, used by `tools/capture.ts` |
