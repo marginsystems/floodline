@@ -1,15 +1,16 @@
 import { Group, Vector3, type PerspectiveCamera } from 'three'
 import { approach, clamp, hash, mix, smooth, wobble } from '../math.ts'
-import { firstRide, travelShare } from '../sim/descent.ts'
+import { firstRide, sinceSnag, travelShare } from '../sim/descent.ts'
 import { inWater, isMimic, isMonster } from '../sim/route.ts'
 import type { Cast, Visitor, World } from '../sim/types.ts'
-import { hesitating } from '../sim/world.ts'
-import { blows, gapToLens, lifted, palmOnGlass, swallowed, type Contact } from './assault.ts'
+import { hesitating, STEP } from '../sim/world.ts'
+import { blows, gapToLens, lifted, palmBelow, palmOnGlass, swallowed, type Contact } from './assault.ts'
 import { PANE } from './levels.ts'
 import { CASTERS, type Light } from './light.ts'
 import { MAIN_ONLY, MIRROR_ONLY } from './optics.ts'
 import { BODIES, type ClipName } from './people.ts'
 import { stillWarp, type Maker, type Rig } from './rig.ts'
+import { hanging, slapping } from './snag.ts'
 import type { Probe } from './surface.ts'
 
 interface Actor {
@@ -54,6 +55,9 @@ const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 const WATCHER_AT = new Vector3(0.2, 0, -8.2)
 const CABIN_LAMP = new Vector3(0.78, 0.6, 0.43)
 const FACE_AT = -0.19
+const LURK_SIDE = 1
+const LURK_HEIGHT = { hidden: 2.5, hung: 1.44 }
+const DOWN = new Vector3(0, -1, 0)
 
 const settingOff = (v: Visitor): number => smooth(0.2, 1, v.age)
 const standing = (v: Visitor): boolean => v.state === 'waiting' || v.state === 'unseen'
@@ -87,6 +91,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   const mouth = new Vector3()
   let watcher: Rig | null = null
   let watched = 0
+  let lurker: Rig | null = null
   let cast = 0
   let exit = -11
 
@@ -352,6 +357,56 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     actors.count++
   }
 
+  const lurk = (since: number, t: number): void => {
+    const hang = hanging(since)
+    if (hang <= 0) {
+      give(lurker)
+      lurker = null
+      return
+    }
+    if (!lurker) {
+      lurker = take('stalker', 0, true)
+      lurker.blend.snap('idle')
+      lurker.carry(false)
+    }
+    const { warp, skin, root } = lurker
+    const x = (LURK_SIDE * (PANE.x0 + PANE.x1)) / 2
+    Object.assign(warp, stillWarp(), {
+      tilt: 0.3 * wobble(t * 3, 6),
+      twitch: 0.12 * wobble(t * 14, 3),
+      stretch: 0.05,
+      scream: 0.95 + 0.25 * wobble(t * 5, 8),
+      eyes: 1.2,
+      spark: 0.55,
+    })
+    skin.look.set(0, 0, 1, 0)
+    skin.extra.set(2.1, 1.3, 1.2, 1)
+    skin.rim.setRGB(0.2, 0.22, 0.3)
+    skin.glow.setRGB(0.75, 0.9, 1)
+    probe([x, 0.5, -0.6], skin.low)
+    probe([x, 1.5, -0.6], skin.high)
+    skin.high[4].addScaledVector(CABIN_LAMP, light.cabinGain.value)
+    skin.high[2].addScaledVector(CABIN_LAMP, light.cabinGain.value * 0.5)
+    skin.high[3].addScaledVector(CABIN_LAMP, light.cabinGain.value * 0.35)
+    root.position.set(x, 3, FACE_AT)
+    root.rotation.set(0, 0, Math.PI)
+    lurker.pose(0, t, 0)
+    lurker.headAt(face)
+    const height = mix(LURK_HEIGHT.hidden, LURK_HEIGHT.hung, hang)
+    root.position.x += x - face.x
+    root.position.y += height - face.y
+    root.position.z += FACE_AT - face.z
+    root.updateMatrixWorld(true)
+    for (const left of [true, false]) {
+      const lift = 1 - slapping(since, left)
+      const palm = palmBelow(LURK_SIDE, left, height, lift)
+      lurker.palm(left, target.set(palm.x, palm.y, palm.z), 1, 0.12, DOWN)
+      if (lift <= 0 && hang > 0.5) actors.contacts.push({ key: 0, x: palm.x, y: palm.y - 0.085, left, down: true })
+    }
+    actors.mouth = lurker.headAt(mouth)
+    actors.count++
+  }
+
   const actors: Actors = {
     group,
     nearest: 8,
@@ -400,6 +455,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       cast = 0
       exit = end
       watch(world, t, visitors === world.visitors)
+      lurk(visitors === world.coming ? sinceSnag(world, world.clock - (1 - blend) * STEP) : -1, t)
       for (const actor of live.values()) actor.used = false
 
       for (const v of visitors) {

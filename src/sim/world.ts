@@ -1,4 +1,4 @@
-import { EXIT_OPEN, glide, targetFloor, travelLength, travelShare } from './descent.ts'
+import { EXIT_OPEN, glide, sinceSnag, SNAG, snagStop, targetFloor, travelLength, travelShare } from './descent.ts'
 import {
   createRoute,
   EASE,
@@ -62,6 +62,7 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     killer: null,
     idle: 0,
     nextId: 1,
+    snag: snagStop(stops, seed),
   }
 }
 
@@ -120,8 +121,17 @@ export function summon(world: World): void {
   )
 }
 
+const SNAG_BEATS: readonly [number, SimEvent][] = [
+  [0, { type: 'halt' }],
+  [SNAG.thud, { type: 'thud', close: false }],
+  [SNAG.crawl, { type: 'thud', close: true }],
+  [SNAG.drop, { type: 'drop' }],
+  [SNAG.resume, { type: 'resume' }],
+]
+
 function arrive(world: World, events: SimEvent[]): void {
   const stop = world.stops[world.index]
+  if (world.index === world.snag) world.snag = -1
   world.floor = stop.floor
   world.idle = 0
   world.visitors = world.coming
@@ -340,6 +350,7 @@ function reachGround(world: World, events: SimEvent[]): void {
 
 export function step(world: World, press: boolean): SimEvent[] {
   const events: SimEvent[] = []
+  const before = world.clock
   world.tick++
   world.clock += STEP
   world.lastDoor = world.door
@@ -359,6 +370,8 @@ export function step(world: World, press: boolean): SimEvent[] {
     case 'travel': {
       world.floor = targetFloor(world) + 1 - glide(travelShare(world))
       for (const visitor of world.visitors) if (visitor.state === 'barred') moveVisitor(world, visitor, events)
+      for (const [at, event] of SNAG_BEATS)
+        if (sinceSnag(world, before) < at && sinceSnag(world) >= at) events.push(event)
       if (world.clock < travelLength(world)) break
       if (world.index < world.stops.length) arrive(world, events)
       else reachGround(world, events)

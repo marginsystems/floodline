@@ -12,6 +12,7 @@ export interface Contact {
   x: number
   y: number
   left: boolean
+  down?: boolean
 }
 
 interface Beat {
@@ -47,6 +48,16 @@ export function palmOnGlass(side: number, left: boolean, headHeight: number, lif
     x: middle + out * mix(0.125, 0.15, lift),
     y: Math.min(PANE.y1 - 0.24, headHeight - (left ? 0.2 : 0.3)) + lift * 0.1,
     z: -WRIST_DEPTH - lift * LIFT,
+  }
+}
+
+export function palmBelow(side: number, left: boolean, headHeight: number, lift: number): Reach {
+  const middle = (side * (PANE.x0 + PANE.x1)) / 2
+  const out = left ? -1 : 1
+  return {
+    x: middle + out * mix(0.125, 0.17, lift),
+    y: Math.max(PANE.y0 + 0.24, headHeight - (left ? 0.3 : 0.38)) + lift * 0.3,
+    z: -WRIST_DEPTH - lift * 0.4,
   }
 }
 

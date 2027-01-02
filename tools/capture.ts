@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core'
 import type { Staging } from '../src/debug.ts'
 import { FIRST_FLOOR, GROUND_FLOOR, inWater, LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
-import { TRAVEL_TIME } from '../src/sim/descent.ts'
+import { SNAG, SNAG_AT, TRAVEL_TIME } from '../src/sim/descent.ts'
 import type { Mood } from '../src/sim/types.ts'
 import { advance, harness, until } from './harness.ts'
 
@@ -19,6 +19,21 @@ const pose = async (page: Page, name: string, staging: Staging, wait = 600): Pro
   await shot(page, name, wait)
 }
 
+const halt = async (page: Page, name: string, moments: readonly number[]): Promise<void> => {
+  let clock = await page.evaluate(() => {
+    const hook = window.floodline
+    if (!hook) throw Error('no hook')
+    hook.skip(5, true)
+    hook.world().snag = 5
+    return hook.world().clock
+  })
+  for (const since of moments) {
+    await advance(page, SNAG_AT + since - clock)
+    clock = SNAG_AT + since
+    await shot(page, `${name}-${Math.round(since * 100)}`, 60)
+  }
+}
+
 try {
   const page = await kit.open(width, height, query)
   if (wants('flow')) {
@@ -34,6 +49,16 @@ try {
     await shot(page, 'approach')
     await advance(page, 3.6)
     await shot(page, 'boarding')
+  }
+  if (wants('snag')) {
+    const { drop, gone, resume } = SNAG
+    await halt(page, 'snag', [
+      ...[-0.1, 0.1, 0.5, 1.1, 2],
+      ...[0.02, 0.07, 0.12, 0.2, 0.3, 0.45, 0.6, 0.75, 0.9].map((after) => drop + after),
+      gone + 0.1,
+      resume + 0.4,
+      resume + 0.9,
+    ])
   }
   if (wants('descent')) {
     const ride = async (name: string, shares: readonly number[]): Promise<void> => {
@@ -189,6 +214,12 @@ try {
   }
   console.log(JSON.stringify(await page.evaluate(() => window.floodline?.report())))
   await page.close()
+  if (wants('snag')) {
+    const { drop, resume } = SNAG
+    const phone = await kit.open(390, 844, query, 1, true)
+    await halt(phone, 'snag-phone', [0.5, drop + 0.2, drop + 0.45, drop + 0.7, resume + 0.5])
+    await phone.close()
+  }
   if (wants('phone')) {
     const phone = await kit.open(390, 844, query)
     await shot(phone, 'phone-title')

@@ -1,4 +1,4 @@
-import { EXIT_OPEN, pace, travelShare } from './sim/descent.ts'
+import { EXIT_OPEN, sinceSnag, SNAG, travelSpeed } from './sim/descent.ts'
 import { currentStop } from './sim/world.ts'
 import type { Cast, SimEvent, World } from './sim/types.ts'
 
@@ -338,13 +338,15 @@ export function createSound(
       const blackout = currentStop(world)?.mood === 'blackout'
       const out = world.phase === 'exiting' || world.phase === 'escaped'
       hall.frequency.setTargetAtTime(300 + world.door * 9000, now(), 0.05)
-      const speed = world.phase === 'travel' ? pace(travelShare(world)) : 0
+      const speed = travelSpeed(world)
       hum.gain.setTargetAtTime(out ? 0 : 0.015 + speed * 0.11, now(), 0.12)
       for (const osc of motor) osc.detune.setTargetAtTime(speed * 500, now(), 0.12)
       level('rain_booth_loop', out ? 0.06 : 0.15 + world.door * 0.15)
       level('fluor_buzz_loop', out || blackout ? 0 : world.door * 0.12)
       const near = blackout || world.visitors.some((v) => v.state === 'walking' && v.z > -6)
-      level('heartbeat_dread', world.phase === 'open' && near ? 0.45 : 0)
+      const since = sinceSnag(world)
+      const trapped = since > 0.3 && since < SNAG.resume
+      level('heartbeat_dread', trapped || (world.phase === 'open' && near) ? 0.45 : 0)
     },
     handle(event) {
       switch (event.type) {
@@ -409,6 +411,30 @@ export function createSound(
           break
         case 'leave':
           tone(70, 0.5, 0.12, 0, 'triangle')
+          tone(52, 0.7, 0.1, 0.05)
+          break
+        case 'halt':
+          play('shutter_slam', { gain: 0.62, rate: 0.62 })
+          play('breaker_trip', { gain: 0.5, delay: 0.05 })
+          tone(41, 1.1, 0.14, 0, 'triangle')
+          break
+        case 'thud':
+          play('door_pound_steel', {
+            gain: event.close ? 0.42 : 0.3,
+            rate: event.close ? 0.62 : 0.5,
+            pan: event.close ? 0.3 : -0.35,
+          })
+          tone(event.close ? 46 : 38, 0.5, 0.09, 0, 'triangle')
+          if (event.close) play('glass_scratch', { gain: 0.3, delay: 0.3, rate: 0.6, pan: 0.3 })
+          break
+        case 'drop':
+          play('horror_reveal_sting', { gain: 0.5, rate: 1.05 })
+          play('door_pound_steel', { gain: 0.34, delay: 0.1, rate: 1.1, pan: 0.2 })
+          play('door_pound_steel', { gain: 0.34, delay: 0.22, rate: 0.95, pan: 0.4 })
+          play('glass_scratch', { gain: 0.45, delay: 0.8, rate: 1.1, pan: 0.3 })
+          break
+        case 'resume':
+          play('floodlight_clunk', { gain: 0.5, from: 0.75 })
           tone(52, 0.7, 0.1, 0.05)
           break
         case 'caught':

@@ -86,7 +86,8 @@ export function palmTo(arm: Arm, target: Vector3, weight: number, fingers: Vecto
   if (weight <= 0) return
   const nodes = [arm.shoulder, arm.elbow, arm.hand]
   const before = nodes.map((node) => node.quaternion.clone())
-  bend(arm, target, new Vector3(arm.left ? 0.6 : -0.6, -1, -0.25))
+  const side = arm.left ? 1 : -1
+  bend(arm, target, fingers.y < 0 ? new Vector3(-0.3 * side, 0, -1) : new Vector3(0.6 * side, -1, -0.25))
   flatten(arm, fingers)
   if (weight >= 1) return
   nodes.forEach((node, i) => node.quaternion.copy(before[i].slerp(node.quaternion, weight)))

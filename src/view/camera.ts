@@ -1,9 +1,10 @@
 import { PerspectiveCamera, Vector3 } from 'three'
 import { approach, hash, mix, smooth, wobble } from '../math.ts'
 import type { Angle } from '../debug.ts'
-import { pace, travelShare } from '../sim/descent.ts'
+import { sinceSnag, SNAG, TRAVEL_TIME, travelSpeed } from '../sim/descent.ts'
 import type { World } from '../sim/types.ts'
 import { STEP_OUT } from './levels.ts'
+import { lookUp, stuck } from './snag.ts'
 
 interface Shot {
   x: number
@@ -25,6 +26,7 @@ interface Director {
 }
 
 const HOME: Shot = { x: 0.16, y: 1.32, z: 1.5, aimX: 0.14, aimY: 1.08, fov: 55 }
+const SURGE = 0.04 * TRAVEL_TIME
 const KEYS = ['x', 'y', 'z', 'aimX', 'aimY', 'fov'] as const
 
 export function createDirector(): Director {
@@ -121,6 +123,14 @@ export function createDirector(): Director {
         goal.z = HOME.z + 0.15
         goal.fov = base + 2
         rate = world.index === 0 ? 4 : 2
+        const since = sinceSnag(world)
+        if (stuck(since)) {
+          const seen = since >= SNAG.drop
+          goal.aimX += seen ? 0.5 : 0
+          goal.aimY += seen ? 0.25 : lookUp(since) * 0.9
+          goal.fov -= seen ? 7 : 0
+          rate = seen ? 9 : 4
+        }
       } else if (phase === 'opening' || phase === 'open') {
         const tense = dread > 0.05 ? dread : 0
         goal.z = HOME.z - tense * 0.4
@@ -158,10 +168,8 @@ export function createDirector(): Director {
       settle(rate, dt)
 
       shake = shake < 0.01 ? 0 : approach(shake, 0, 5, dt)
-      const share = travelShare(world)
-      const moving = phase === 'travel' ? pace(share) : 0
-      bump = approach(bump, moving, 6, dt)
-      const surge = phase === 'travel' ? pace(share + 0.04) - pace(share - 0.04) : 0
+      bump = approach(bump, travelSpeed(world), 6, dt)
+      const surge = travelSpeed(world, clock + SURGE) - travelSpeed(world, clock - SURGE)
       heave = approach(heave, surge, 8, dt)
       if (surge === 0 && Math.abs(heave) < 0.005) heave = 0
       const jolt = shake * 0.014

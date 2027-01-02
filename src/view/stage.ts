@@ -1,7 +1,7 @@
 import { Color, Group, Scene, Vector3 } from 'three'
 import type { Angle } from '../debug.ts'
 import { approach, hash, mix, smooth } from '../math.ts'
-import { glide, pace, targetFloor, travelShare } from '../sim/descent.ts'
+import { glide, sinceSnag, SNAG, targetFloor, travelShare, travelSpeed } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
 import type { SimEvent, World } from '../sim/types.ts'
 import { currentStop, STEP } from '../sim/world.ts'
@@ -18,6 +18,7 @@ import { CAST } from './people.ts'
 import { LOBBY_POOLS, MOST_POOLS, TITLE_POOLS } from './puddles.ts'
 import { createRig, type Maker } from './rig.ts'
 import { createShadows } from './shadows.ts'
+import { snagLight, stuck } from './snag.ts'
 import { loadSprites } from './sprite.ts'
 import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
@@ -355,6 +356,21 @@ export async function createStage(
           director.cut(world.index)
           depart(world)
           break
+        case 'halt':
+          director.jolt(1.4)
+          rattle = 1.2
+          break
+        case 'thud':
+          director.jolt(event.close ? 1 : 0.7)
+          rattle = event.close ? 0.9 : 0.5
+          break
+        case 'drop':
+          strike(0.75, 12)
+          break
+        case 'resume':
+          director.jolt(0.45)
+          rattle = Math.max(rattle, 0.4)
+          break
         case 'caught':
           director.jolt(1.5)
           break
@@ -375,7 +391,9 @@ export async function createStage(
       if (moving && (!below || below.index !== world.index)) depart(world)
       if (!moving && below) land()
 
-      const share = travelShare(world, world.clock - (1 - blend) * STEP)
+      const clock = world.clock - (1 - blend) * STEP
+      const since = sinceSnag(world, clock)
+      const share = travelShare(world, clock)
       const fallen = glide(share)
       if (below) {
         const at = levelsAt(share, below.build.pitch)
@@ -410,8 +428,9 @@ export async function createStage(
 
       const caught = phase === 'caught' || phase === 'dead'
       let cabinLevel = below ? mix(here.look.cabin, below.look.cabin, fallen) : here.look.cabin
-      if (moving) cabinLevel *= 1 - pace(share) * (0.08 + 0.05 * Math.sin(t * 9))
-      if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
+      if (moving) cabinLevel *= 1 - travelSpeed(world, clock) * (0.08 + 0.05 * Math.sin(t * 9))
+      if (since >= 0) cabinLevel *= snagLight(since)
+      else if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
       if (caught) cabinLevel = world.clock < 0.1 ? 0.04 : hash(t * 9) > 0.35 ? 1.2 : 0.5
       light.cabinGain.value = cabinLevel
       const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * here.power)
@@ -419,7 +438,8 @@ export async function createStage(
       if (below) below.finish.light.beam.value = 0
 
       const threat = world.visitors.some((v) => v.state === 'walking' && isMonster(v) && v.shown > 0)
-      dread = approach(dread, caught ? 1 : threat ? 0.55 : 0, threat || caught ? 6 : 2, dt)
+      const scared = threat || stuck(since)
+      dread = approach(dread, caught ? 1 : scared ? 0.55 : 0, scared || caught ? 6 : 2, dt)
       rattle = rattle < 0.01 ? 0 : approach(rattle, 0, 2.2, dt)
       pressed = approach(pressed, 0, 8, dt)
       ready = approach(ready, phase === 'open' || phase === 'opening' ? 1 : 0, 8, dt)
@@ -435,16 +455,16 @@ export async function createStage(
       follow(back, below ?? here)
       const now = { world, blend, dt, camera, exit }
       actors.place({ ...now, visitors: world.visitors, lit: Math.min(1, here.power * 1.5) * seen })
-      const struck = cabin.glass.touch(actors.contacts, moving)
+      back.actors.place({ ...now, visitors: world.coming, lit: 0 })
+      const struck = cabin.glass.touch([...actors.contacts, ...back.actors.contacts], moving)
       if (struck) {
         director.jolt(1)
         rattle = Math.max(rattle, 1.1)
         if (struck.left && world.barred % 2 === 0) cabin.glass.crack(Math.sign(struck.x), struck.x, struck.y)
       }
-      const { mouth } = actors
+      const mouth = actors.mouth ?? back.actors.mouth
       if (mouth) cabin.glass.breathe(Math.sign(mouth.x), mouth.x, mouth.y, 0.55 + 0.35 * Math.sin(t * 5))
       cabin.glass.update(dt, cabinLevel)
-      back.actors.place({ ...now, visitors: world.coming, lit: 0 })
       for (const { at, light } of below ? [front, back] : [front])
         at.finish.light.casters.value.forEach((c, i) => c.copy(light.casters.value[i]))
 
@@ -501,7 +521,13 @@ export async function createStage(
       const cut = phase === 'exiting' ? 1 - 0.9 * (1 - smooth(0, 0.3, Math.abs(world.clock - STEP_OUT))) : 1
       const exposure = here.place.info.exposure
       lens.exposure = below ? mix(exposure, below.place.info.exposure, fallen) : exposure
-      lens.focus = approach(lens.focus, moving ? 6 : door < 0.3 ? 1.8 : out ? 8 : Math.max(3, actors.nearest), 4, dt)
+      const ahead = since > SNAG.crawl && stuck(since) ? 1.8 : 6
+      lens.focus = approach(
+        lens.focus,
+        moving ? ahead : door < 0.3 ? 1.8 : out ? 8 : Math.max(3, actors.nearest),
+        4,
+        dt,
+      )
       lens.dread = dread
       lens.fade = fade * cut
       lens.hurt = phase === 'caught' ? Math.min(1, 0.4 + world.clock) : approach(lens.hurt, 0, 3, dt)

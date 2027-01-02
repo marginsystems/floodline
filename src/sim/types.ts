@@ -89,6 +89,7 @@ export interface World {
   killer: Visitor | null
   idle: number
   nextId: number
+  snag: number
 }
 
 export type SimEvent =
@@ -103,6 +104,10 @@ export type SimEvent =
   | { type: 'pound'; visitor: Visitor }
   | { type: 'knock'; visitor: Visitor }
   | { type: 'leave' }
+  | { type: 'halt' }
+  | { type: 'thud'; close: boolean }
+  | { type: 'drop' }
+  | { type: 'resume' }
   | { type: 'caught'; visitor: Visitor }
   | { type: 'dead' }
   | { type: 'ground' }

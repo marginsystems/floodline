@@ -49,6 +49,7 @@ export function seek(world: World, index: number): void {
   world.door = world.lastDoor = 0
   world.visitors = []
   world.killer = null
+  world.snag = -1
   world.floor = (world.stops[index]?.floor ?? GROUND_FLOOR) + 1
   summon(world)
 }

@@ -184,7 +184,7 @@ export function createGlass(): Glass {
     const stamp = stamps[marked % stamps.length]
     ctx.save()
     ctx.translate(x, y)
-    ctx.rotate((contact.left ? 0.14 : -0.14) + (roll(1) - 0.5) * 0.2)
+    ctx.rotate((contact.left ? 0.14 : -0.14) + (roll(1) - 0.5) * 0.2 + (contact.down ? Math.PI : 0))
     ctx.globalCompositeOperation = 'lighten'
     ctx.scale(contact.left ? -1 : 1, 1)
     ctx.drawImage(stamp, -stamp.width / 2, -stamp.height * PRINT_BASE)

@@ -53,7 +53,7 @@ export interface Rig {
   pose(phase: number, clock: number, once: number): void
   headAt(out: Vector3): Vector3
   footAt(left: boolean, out: Vector3): Vector3
-  palm(left: boolean, target: Vector3, weight: number, claw: number): void
+  palm(left: boolean, target: Vector3, weight: number, claw: number, fingers?: Vector3): void
   carry(on: boolean): void
 }
 
@@ -297,14 +297,14 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       const foot = (left ? leftToe : rightToe) ?? root
       return foot.getWorldPosition(out)
     },
-    palm(left, target, weight, claw) {
+    palm(left, target, weight, claw, fingers) {
       const arm = left ? arms.left : arms.right
       if (!arm || weight <= 0) return
       for (const { node, rest } of left ? hands.left : hands.right) {
         node.quaternion.slerp(rest, weight)
         node.rotateX(claw * weight)
       }
-      palmTo(arm, target, weight)
+      palmTo(arm, target, weight, fingers)
     },
     carry(on) {
       if (prop) prop.visible = on

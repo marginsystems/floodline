@@ -9,6 +9,7 @@ interface Scene {
   seconds: number
   press?: number
   staging?: Staging
+  snag?: boolean
 }
 
 interface Level {
@@ -37,6 +38,7 @@ const SCENES: readonly Scene[] = [
     press: 3.2,
     staging: { tell: 'stalker', cast: 'hoodie', start: -8.5, z: -7.5, stop: 13, mood: 'alarm' },
   },
+  { name: 'stuck', seconds: 8.5, snag: true },
   { name: 'morning', seconds: 14 },
 ]
 
@@ -62,11 +64,14 @@ try {
   const page = await kit.open(160, 90)
   for (const scene of SCENES) {
     const sound = await page.evaluate(
-      async ([{ staging, seconds, press }, frames]) => {
+      async ([{ staging, seconds, press, snag }, frames]) => {
         const hook = window.floodline
         if (!hook) throw Error('no hook')
         if (staging) hook.stage(staging)
-        else hook.finish(99)
+        else if (snag) {
+          hook.skip(5, true)
+          hook.world().snag = 5
+        } else hook.finish(99)
         await hook.listen(seconds)
         for (let i = 0; i < seconds * frames; i++) {
           if (press !== undefined && i === Math.round(press * frames)) hook.press()
