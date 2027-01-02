@@ -17,6 +17,7 @@ import type { Cast } from '../sim/types.ts'
 import { decodeField, readBakeInfo, type BakeInfo, type Field } from './field.ts'
 import { moveClips } from './moves.ts'
 import { CAST } from './people.ts'
+import { walkClips } from './walks.ts'
 import { BITMAP_OPTIONS, turnsPictures } from './warm.ts'
 
 export interface Surface {
@@ -166,7 +167,10 @@ export async function loadAssets(
       track(models.loadAsync(pick(`people/${cast}.glb`))),
       track(texture(`people/${cast}_dread.webp`, true, false, false)),
     ])
-    return [cast, { scene: gltf.scene, clips: [...gltf.animations, ...moveClips(gltf.scene)], dread }]
+    const { scene, animations } = gltf
+    const walks = walkClips(cast, scene, animations)
+    const kept = animations.filter(({ name }) => !walks.some((walk) => walk.name === name))
+    return [cast, { scene, clips: [...walks, ...kept, ...moveClips(scene)], dread }]
   }
 
   const [hall, stalker] = await Promise.all([place('bake', track), people ? model('stalker') : Promise.resolve(null)])

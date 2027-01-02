@@ -14,6 +14,8 @@ A horror game with two buttons, open and close. The player stands in an elevator
 | `node tools/ride.ts` | plays a whole ride of the built game and captures every floor |
 | `node tools/gait.ts shots/gait [all\|clerk,nurse] [walk\|run]` | frame strips of each walk and the drift of planted feet |
 | `npm run build && node tools/assail.ts shots/assail [snap,pry,scare] [793x446] [nurse,guard]` | frame by frame: a monster snapping to the doors, prying them open, and the jump scare from all four sides |
+| `npm run build && node tools/look.ts shots/look [all\|courier,nurse] [front,side,hands,low,legs] [walk\|run]` | eight pictures of one stride for each character, from close up |
+| `node tools/walks.ts <folder>` | turns Kimodo takes into the walks and runs of `src/generated/walks.json`, see `docs/people.md` |
 | `node tools/moves.ts <folder>` | turns Kimodo takes into the clips of `src/generated/moves.json`, see `docs/people.md` |
 | `node tools/listen.ts shots/listen [caught,pry]` | records all eleven scenes with sound, or only the named ones, prints how loud each gets and fails when one clips or drowns the jump scare (needs ffmpeg) |
 | `node tools/fit.ts` | opens the built game at the window sizes it is played at and fails when parts of the overlay cover each other or leave the window |
@@ -41,6 +43,8 @@ A horror game with two buttons, open and close. The player stands in an elevator
 | `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
 | `src/view/mask.ts`, `fangs.ts` | what makes each monster's face its own: eye glow, head shape, jaw and teeth |
 | `src/view/assault.ts`, `pry.ts`, `reach.ts`, `glass.ts`, `handprint.ts` | monsters at the doors: where the hands land, how the arms get there, forcing the doors open, blood and cracks on the windows |
+| `src/view/walks.ts` | the walks and runs made with Kimodo, put on every skeleton while loading |
+| `src/view/parcel.ts`, `wrap.ts` | the courier's box and how hands hold it, the hoodie's pocket |
 | `src/view/moves.ts`, `bones.ts` | the three motions made with Kimodo, put on every skeleton while loading |
 | `src/view/snag.ts` | the one ride that gets stuck: cabin light, the figure in the window, where the camera looks |
 | `src/view/optics.ts`, `post.ts`, `shadows.ts` | render targets, anti-aliasing, grade and live shadows |
@@ -50,7 +54,7 @@ A horror game with two buttons, open and close. The player stands in an elevator
 | `src/arcade.ts` | sends scores to the Open Web Arcade leaderboard |
 | `src/phone.ts` | which device is a phone and which files it loads, see Phones in `docs/notes.md` |
 | `src/debug.ts` | staging helpers behind `?debug`, used by `tools/capture.ts` |
-| `src/generated` | written by `tools/people` and `tools/cut-cast.ts` |
+| `src/generated` | written by `tools/people`, `tools/cut-cast.ts`, `tools/moves.ts` and `tools/walks.ts` |
 | `art`, `public/cast`, `src/view/sprite.ts` | the first, flat cast, kept for comparison behind `?sprites` |
 | `public` | the corridor (`bake`), the lobby (`lobby`), characters (`people`), their lighter copies (`phone`) and sound |
 | `test` | one test file per part, named after it |

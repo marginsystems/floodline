@@ -1,8 +1,9 @@
-import manifest from '../generated/people.json'
+import manifest from '../generated/people.json' with { type: 'json' }
 import { PEOPLE } from '../sim/route.ts'
 import type { Cast, Gait, Gaits, Stride } from '../sim/types.ts'
 import type { Vec3 } from './field.ts'
 import { MOVES } from './moves.ts'
+import { STRIDES, walkOf } from './walks.ts'
 
 export const CLIPS = ['walk', 'run', 'creep', 'idle', 'knock', 'lunge', ...MOVES] as const
 export type ClipName = (typeof CLIPS)[number]
@@ -32,7 +33,12 @@ const vec = (v: number[]): Vec3 => [v[0], v[1], v[2]]
 
 function read(cast: Cast): Body {
   const entry: Omit<Body, 'eyes'> & { eyes: number[][] } = manifest[cast]
-  return { height: entry.height, prop: entry.prop, clips: entry.clips, eyes: entry.eyes.map(vec) }
+  const clips = { ...entry.clips }
+  for (const name of STRIDES) {
+    const walk = walkOf(cast, name)
+    if (walk) clips[name] = { duration: walk.duration, speed: walk.speed, steps: walk.steps }
+  }
+  return { height: entry.height, prop: entry.prop, clips, eyes: entry.eyes.map(vec) }
 }
 
 export const BODIES: Readonly<Record<Cast, Body>> = {

@@ -78,7 +78,7 @@ The head has three morph targets: `fear`, `scream` and `blink`. `scream` opens t
 
 Clips are sampled at 30 frames a second and play in place. Horizontal travel is removed; vertical bob and sideways sway remain. Every clip except `lunge` loops, with the last key equal to the first. `lunge` ends in a held pose, so play it with `LoopOnce` and `clampWhenFinished`.
 
-`walk`, `run` and `creep` each hold one stride of two steps and start when the left foot lands. To blend between them, keep their normalised times equal.
+The `walk` and `run` in the model files are the older captures. The game replaces them while loading, see Walks and runs. `walk`, `run` and `creep` each hold one stride of two steps and start when the left foot lands. To blend between them, keep their normalised times equal.
 
 `src/generated/people.json` holds for each character:
 
@@ -106,37 +106,19 @@ Speeds are in m/s. Captured speed is that of the source after scaling to the cha
 
 | Id | Clip | Source | Length | Speed | Captured speed | Steps | Drift | Slide |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `nurse` | `walk` | Rocketbox `f_walk_fast_01` | 1.00 s | 1.62 | 1.53 | 0, 0.533 | 1.0 | 0.4 |
-| `nurse` | `run` | Rocketbox `f_run_neutral_01` | 0.70 s | 3.26 | 2.77 | 0, 0.476 | 2.2 | 2.2 |
 | `nurse` | `creep` | Rocketbox `f_walk_neutral` + upper body of 100STYLE `Zombie_FW` | 1.27 s | 1.21 | 1.29 | 0, 0.474 | 1.8 | 1.5 |
-| `clerk` | `walk` | Rocketbox `m_walk_neutral` + upper body of 100STYLE `Depressed_FW` | 1.17 s | 1.12 | 1.40 | 0, 0.486 | 1.0 | 1.4 |
-| `clerk` | `run` | Rocketbox `m_run_neutral_01` | 0.70 s | 3.18 | 2.88 | 0, 0.476 | 0.9 | 1.1 |
 | `clerk` | `creep` | 100STYLE `Stiff_FW` (frames 793 to 859) | 0.93 s | 1.16 | 0.69 | 0, 0.5 | 0.5 | 1.5 |
-| `elder` | `walk` | 100STYLE `WalkingStickRight_FW` (frames 686 to 770) + upper body of 100STYLE `Old_FW` | 1.10 s | 0.91 | 0.84 | 0, 0.485 | 0.3 | 2.1 |
-| `elder` | `run` | Rocketbox `m_run_slow_01` | 0.73 s | 2.64 | 2.41 | 0, 0.455 | 2.0 | 1.6 |
 | `elder` | `creep` | 100STYLE `Morris_FW` (frames 652 to 726) | 1.20 s | 1.31 | 1.25 | 0, 0.5 | 0.6 | 0.3 |
-| `guard` | `walk` | 100STYLE `Heavyset_FW` (frames 818 to 896) | 1.17 s | 1.19 | 0.89 | 0, 0.514 | 1.8 | 1.5 |
-| `guard` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.33 | 3.08 | 0, 0.455 | 0.8 | 1.8 |
 | `guard` | `creep` | Rocketbox `m_walk_fast_01` + upper body of 100STYLE `Robot_FW` | 1.17 s | 1.25 | 1.50 | 0, 0.486 | 2.1 | 3.4 |
-| `hoodie` | `walk` | 100STYLE `HandsInPockets_FW` (frames 623 to 703) | 1.20 s | 1.16 | 0.95 | 0, 0.528 | 1.0 | 2.2 |
-| `hoodie` | `run` | Rocketbox `m_run_neutral_01` (mirrored) | 0.67 s | 3.49 | 2.88 | 0, 0.5 | 2.3 | 1.6 |
 | `hoodie` | `creep` | 100STYLE `BentForward_FW` (frames 599 to 663) | 1.00 s | 1.19 | 0.95 | 0, 0.5 | 0.4 | 0.7 |
-| `courier` | `walk` | 100STYLE `Rushed_FW` (frames 425 to 471) | 0.83 s | 1.77 | 2.07 | 0, 0.56 | 1.4 | 3.1 |
-| `courier` | `run` | Rocketbox `m_run_neutral` | 0.73 s | 3.38 | 3.08 | 0, 0.455 | 1.3 | 1.4 |
 | `courier` | `creep` | 100STYLE `DragRightLeg_FW` (frames 871 to 953) | 0.97 s | 1.09 | 0.52 | 0, 0.517 | 0.9 | 1.4 |
-| `lady` | `walk` | Rocketbox `f_walk_self-assured` | 1.17 s | 1.24 | 1.15 | 0, 0.486 | 0.8 | 1.5 |
-| `lady` | `run` | Rocketbox `f_run_neutral` | 0.83 s | 3.16 | 3.16 | 0, 0.48 | 0.9 | 1.4 |
 | `lady` | `creep` | Rocketbox `f_walk_neutral_01` + upper body of 100STYLE `LeanBack_FW` | 1.23 s | 1.15 | 1.21 | 0, 0.486 | 0.4 | 2.8 |
-| `worker` | `walk` | 100STYLE `LimpRight_FW` (frames 611 to 673) | 0.93 s | 1.03 | 0.63 | 0, 0.643 | 0.6 | 0.8 |
-| `worker` | `run` | Rocketbox `m_run_injured` + left arm of Rocketbox `m_run_neutral` | 0.73 s | 2.88 | 3.45 | 0, 0.455 | 1.9 | 2.1 |
 | `worker` | `creep` | Rocketbox `m_walk_drunk` | 1.03 s | 1.21 | 0.79 | 0, 0.484 | 1.3 | 1.9 |
-| `stalker` | `walk` | 100STYLE `LimpLeft_FW` (frames 5368 to 5442) | 1.07 s | 1.25 | 0.68 | 0, 0.375 | 0.8 | 2.5 |
-| `stalker` | `run` | Rocketbox `m_run_neutral_01` | 0.80 s | 3.57 | 3.39 | 0, 0.5 | 1.0 | 1.4 |
 | `stalker` | `creep` | 100STYLE `LimpLeft_FW` (frames 5368 to 5442) | 1.07 s | 1.25 | 0.68 | 0, 0.375 | 0.8 | 2.5 |
 
-The worst drift is 2.3 mm and the worst slide 3.4 mm. Feet in `idle` and `knock` are locked in place. No prop entered the legs in any measured clip.
+Of these clips the worst drift is 2.1 mm and the worst slide 3.4 mm. Feet in `idle` and `knock` are locked in place. No prop entered the legs in any measured clip.
 
-`verify.py` also prints the jolt of every gait, the largest change in turning speed of a limb between two frames, and fails a walk above 180 rad/s². Before the knees were steadied the worst walks reached 639 (courier), 456 (elder), 393 (nurse) and 389 (hoodie). Now the worst is 166. Runs reach 147 to 412, mostly as a foot lands.
+`verify.py` also prints the jolt of every gait in the model files, which the game now uses only for `creep`, the largest change in turning speed of a limb between two frames, and fails a walk above 180 rad/s². Before the knees were steadied the worst walks reached 639 (courier), 456 (elder), 393 (nurse) and 389 (hoodie). After that the worst was 166, and runs reached 147 to 412, mostly as a foot lands. The walks and runs players see are checked by `test/walks.test.ts` instead.
 
 | Id | `idle` | `knock` | `lunge` |
 | --- | --- | --- | --- |
@@ -173,6 +155,61 @@ Every `lunge` is authored. Characters with a prop keep hold of it and thrust it 
 `src/view/mask.ts` holds what a texture cannot do: the size and colour of the glow for each eye, the shape of the head, how far and how crooked the jaw hangs, and the teeth. `src/view/fangs.ts` grows the teeth in code out of the two rows of the Rocketbox mouth and moves them with the scream. All of it follows `look.z`, the change into a monster, so a resident and a mimic look alike until then.
 
 Both Rocketbox eyes share one piece of the texture. A face with one eye is made in `skin.ts`, which darkens the left or the right eye by the two numbers in `eyes`.
+
+## Walks and runs
+
+Every `walk` and `run` was generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo), 57 takes of 6 s in all. The older captures had been stretched to speeds they were not made for, and the courier's left knee folded inward in front of the other leg.
+
+`node tools/walks.ts <folder>` reads the takes and writes `src/generated/walks.json`:
+
+- It looks for the stride whose end matches its start best, in pose and in speed, and spreads the difference over the loop.
+- The speed is the mean speed of the sole while it stands. Each planted foot then moves back at exactly that speed, and the leg follows. `tools/legs.ts` holds the leg solver.
+- No knee may lie more than 1.2 cm inward of the line from hip to ankle. Past that the leg turns outward around this line, and the foot stays where it is.
+- The head is turned level, otherwise half of the cast looks at the floor and hides its eyes.
+- A tempo of up to 1.25 makes slow takes arrive when the route expects them.
+
+| Id | Clip | Take | Tempo | Length | Speed | Steps |
+| --- | --- | --- | --- | --- | --- | --- |
+| `nurse` | `walk` | `nurse-walk-s4` | 1.1 | 1.03 s | 1.46 | 0, 0.5 |
+| `nurse` | `run` | `panic-run-s1` | 1.15 | 0.58 s | 3.13 | 0, 0.55 |
+| `clerk` | `walk` | `clerk-walk-s2` | 1.15 | 1.10 s | 1.14 | 0, 0.5 |
+| `clerk` | `run` | `panic-run-s2` | 1.05 | 0.63 s | 3.11 | 0, 0.5 |
+| `elder` | `walk` | `elder-walk-s3` | 1.25 | 1.04 s | 0.80 | 0, 0.513 |
+| `elder` | `run` | `elder-run-s2` | 1.2 | 0.75 s | 1.87 | 0, 0.556 |
+| `guard` | `walk` | `guard-walk-s2` | 1 | 1.10 s | 1.25 | 0, 0.515 |
+| `guard` | `run` | `panic-run-s2` | 1.1 | 0.61 s | 3.26 | 0, 0.5 |
+| `hoodie` | `walk` | `hoodie-walk-s2` | 1.1 | 1.18 s | 1.09 | 0, 0.487 |
+| `hoodie` | `run` | `panic-run-s1` | 1.2 | 0.56 s | 3.19 | 0, 0.55 |
+| `courier` | `walk` | `courier-walk-s3` | 1.25 | 1.07 s | 1.14 | 0, 0.525 |
+| `courier` | `run` | `courier-run-s3` | 1.25 | 0.61 s | 1.99 | 0, 0.522 |
+| `lady` | `walk` | `lady-walk-s4` | 1 | 1.03 s | 1.44 | 0, 0.484 |
+| `lady` | `run` | `panic-run-s1` | 1.1 | 0.61 s | 3.00 | 0, 0.55 |
+| `worker` | `walk` | `worker-walk-s2` | 1.25 | 1.09 s | 0.88 | 0, 0.512 |
+| `worker` | `run` | `panic-run-s2` | 1 | 0.67 s | 2.96 | 0, 0.5 |
+| `stalker` | `walk` | `stalker-walk-s1` | 1 | 1.23 s | 1.34 | 0, 0.703 |
+| `stalker` | `run` | `stalker-run-s3` | 1.25 | 0.61 s | 2.80 | 0, 0.565 |
+
+The prompts:
+
+- `courier-walk`: "A person walks forward at a steady pace, carrying a box with both hands in front of the chest."
+- `worker-walk`: "A tired man walks forward slowly with one hand resting on his stomach."
+- `nurse-walk`: "A woman walks forward briskly, holding a folder against her chest with her left arm."
+- `clerk-walk`: "A man walks forward at a calm pace, carrying a briefcase in his right hand."
+- `elder-walk`: "An old man walks forward slowly, slightly hunched, with a walking cane in his right hand."
+- `guard-walk`: "A strong, confident man walks forward with calm, steady steps."
+- `hoodie-walk`: "A young man walks forward relaxed with both hands in the front pocket of his hoodie."
+- `lady-walk`: "A woman walks forward elegantly at a relaxed pace, carrying a handbag in her left hand."
+- `stalker-walk`: "A zombie staggers forward slowly with a hunched back and hanging arms."
+- `panic-run`: "A frightened person runs forward as fast as they can."
+- `stalker-run`: "A zombie sprints forward, hunched over, with both arms reaching out."
+- `courier-run`: "A person runs forward carrying a box with both hands in front of the chest."
+- `elder-run`: "An old man hurries forward with a walking cane in his right hand."
+
+Kimodo does not know how large a prop is and gives no fingers. `src/view/walks.ts` therefore keeps the fingers of the older clips, and the whole arm where it carries something: the nurse's clipboard, the briefcase, the cane and the handbag. Briefcase and cane keep their direction to the floor, not to the chest.
+
+The courier's box is no longer fixed to one hand. `src/view/parcel.ts` carries it in front of the belly, and both hands reach for it: palms on its sides, fingers under the lower edge, thumbs on the cardboard. The hoodie's hands reach into the front pocket the same way. `src/view/wrap.ts` holds both grips.
+
+`test/walks.test.ts` checks knees, planted feet and the seam of every loop. `node tools/look.ts shots/look all front,side,hands walk` photographs a whole stride of each character up close.
 
 ## Motion at the doors
 

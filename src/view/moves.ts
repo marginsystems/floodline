@@ -11,7 +11,7 @@ interface Move {
   shifts: Float32Array
 }
 
-function unpack(text: string): Float32Array {
+export function unpack(text: string): Float32Array {
   const bytes = Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0))
   return Float32Array.from(new Int16Array(bytes.buffer), (value) => value / 32767)
 }

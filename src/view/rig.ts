@@ -24,12 +24,14 @@ import { BODIES, CLIPS, type ClipName } from './people.ts'
 import { mix, smooth } from '../math.ts'
 import { createFangs } from './fangs.ts'
 import { GLOW_FRONT, MASKS } from './mask.ts'
+import { createParcel } from './parcel.ts'
 import { createPin } from './pin.ts'
 import type { Grip } from './pry.ts'
 import { palmTo, type Arm } from './reach.ts'
 import { CASTER_LAYER } from './shadows.ts'
 import { createBlend, type Blend } from './blend.ts'
 import { createSkin, type Look } from './skin.ts'
+import { CURLS, pocket } from './wrap.ts'
 
 interface Warp {
   tilt: number
@@ -97,6 +99,8 @@ interface Joint {
 }
 
 interface Finger {
+  name: string
+  knuckle: number
   node: Object3D
   turn: Quaternion
   rest: Quaternion
@@ -105,6 +109,8 @@ interface Finger {
 const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const
 const MOVING: ReadonlySet<ClipName> = new Set(['walk', 'run', 'creep'])
 const ONCE: ReadonlySet<ClipName> = new Set(['lunge', 'pry', 'grab'])
+const LOADED: readonly ClipName[] = ['walk', 'run', 'creep', 'idle']
+const TUCKED: readonly ClipName[] = ['walk', 'creep', 'idle']
 type Shade = [at: number, color: string]
 
 function radial(stops: readonly Shade[]): CanvasTexture {
@@ -233,7 +239,9 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
     FINGERS.flatMap((name) =>
       [1, 2, 3].flatMap((knuckle) => {
         const node = scene.getObjectByName(`${side}Hand${name}${knuckle}`)
-        return node ? [{ node, turn: node.quaternion.clone(), rest: node.quaternion.clone() }] : []
+        return node
+          ? [{ name, knuckle: knuckle - 1, node, turn: node.quaternion.clone(), rest: node.quaternion.clone() }]
+          : []
       }),
     )
   const armOf = (left: boolean): Arm | null => {
@@ -255,6 +263,7 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
   const knuckles = { left: knuckleLine(scene, true), right: knuckleLine(scene, false) }
   const arms = { left: armOf(true), right: armOf(false) }
   const prop = scene.getObjectByName(`${cast}_prop`)
+  const parcel = cast === 'courier' && prop ? createParcel(scene, prop) : null
 
   const mixer = new AnimationMixer(scene)
   const actions = new Map<ClipName, AnimationAction>()
@@ -313,6 +322,39 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
   const lengthen = (name: BoneName, by: number): void => {
     const joint = joints.get(name)
     if (joint) joint.node.position.multiplyScalar(by)
+  }
+  const shown = (names: readonly ClipName[]): number =>
+    names.reduce((sum, name) => sum + (blend.weights.get(name) ?? 0), 0)
+  const warm = (): void => {
+    const belly = joints.get('Spine1')?.node
+    const tucked = shown(TUCKED)
+    if (!belly || tucked <= 0) return
+    const at = root.worldToLocal(belly.getWorldPosition(new Vector3()))
+    const turn = root.getWorldQuaternion(new Quaternion())
+    for (const left of [true, false]) {
+      const arm = left ? arms.left : arms.right
+      if (!arm) continue
+      const { place, fingers, facing, elbow } = pocket(left, at)
+      for (const way of [fingers, facing, elbow]) way.applyQuaternion(turn)
+      palmTo(arm, root.localToWorld(place), tucked, fingers, facing, elbow)
+    }
+  }
+  const hold = (): void => {
+    if (cast === 'hoodie') warm()
+    if (!parcel || !prop?.visible) return
+    const front = shown(LOADED)
+    parcel.place(front)
+    if (front <= 0) return
+    for (const left of [true, false]) {
+      const arm = left ? arms.left : arms.right
+      if (!arm) continue
+      for (const { name, knuckle, node, rest } of left ? hands.left : hands.right) {
+        node.quaternion.slerp(rest, front)
+        node.rotateOnAxis(left ? knuckles.left : knuckles.right, (CURLS[name]?.[knuckle] ?? 0) * front)
+      }
+      const { place, fingers, facing, elbow } = parcel.palm(left)
+      palmTo(arm, place, front, fingers, facing, elbow)
+    }
   }
   const face = (name: string, value: number): void => {
     for (const mesh of faces) {
@@ -425,14 +467,14 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
         rotate('Neck', Z, warp.tilt * 0.45)
         rotate('Head', Z, warp.tilt * 0.55)
       }
-      const shown = cast === 'stalker' ? 1 : skin.look.z
+      const bared = cast === 'stalker' ? 1 : skin.look.z
       const [wide, tall, deep] = mask.head
       joints
         .get('Head')
-        ?.node.scale.set(1 + (wide - 1) * shown, 1 + (tall - 1) * shown, 1 + (deep - 1) * shown)
+        ?.node.scale.set(1 + (wide - 1) * bared, 1 + (tall - 1) * bared, 1 + (deep - 1) * bared)
         .multiplyScalar(1 + warp.swell)
-      if (fangs) fangs.visible = shown > 0.05
-      const open = shown * Math.min(1, warp.scream)
+      if (fangs) fangs.visible = bared > 0.05
+      const open = bared * Math.min(1, warp.scream)
       if (open > 0) {
         rotate('Jaw', X, mask.gape * open)
         rotate('Jaw', Z, mask.skew * open)
@@ -445,6 +487,7 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
         rotate('LeftArm', X, warp.twitch * 1.5)
         rotate('RightForeArm', X, -warp.twitch * 2)
       }
+      hold()
       face('fear', warp.fear)
       face('scream', warp.scream)
       face('blink', warp.blink)

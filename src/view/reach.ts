@@ -92,13 +92,15 @@ export function palmTo(
   weight: number,
   fingers: Vector3 = UP,
   facing: Vector3 = AHEAD,
+  elbow?: Vector3,
 ): void {
   if (weight <= 0) return
   q0.copy(arm.shoulder.quaternion)
   q1.copy(arm.elbow.quaternion)
   q2.copy(arm.hand.quaternion)
   const side = arm.left ? 1 : -1
-  if (fingers.y < 0) pole.set(-0.3 * side, 0, -1)
+  if (elbow) pole.copy(elbow)
+  else if (fingers.y < 0) pole.set(-0.3 * side, 0, -1)
   else pole.set(0.6 * side, -1, -0.25)
   bend(arm, target, pole)
   flatten(arm, fingers, facing)
