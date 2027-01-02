@@ -127,8 +127,10 @@ try {
   await until('body:not(.paused)')
   say('pause works')
 
+  await page.keyboard.press('KeyA')
+  await frame.click('#press-left')
   await until(`#saved:text-is("1/${total}")`)
-  say('first resident saved')
+  say('the open button leaves the doors open and the first resident is saved')
   await until(at(1))
   await shot('3-descent')
   await until('body.ready')

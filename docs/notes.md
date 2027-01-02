@@ -18,7 +18,23 @@ Each floor sends one to three different visitors in a line, 2.6 to 3 s apart. Th
 
 Each character walks at the speed its clip was captured at on the first floor, rising to 1.1 times that on the last. The starting point is chosen so the walk takes 6.4 s early on, 5.6 s later and 7.5 s on the floor that teaches a sign, but never farther than 11 m. People who follow someone start at least 0.9 m behind them, so the last of three can stand up to 13.5 m away. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
 
-A press while the doors are still opening shuts them at once from where they stand.
+A press on close while the doors are still opening shuts them at once from where they stand.
+
+## The two buttons
+
+`src/sim/panel.ts` holds the two door buttons. Close is on the right, open on the left, and every press names a side: `step(world, true, 'left')`. Without a side it presses close, which is what the automatic player and most tests want. Space, Enter, E, C, D and the right arrow press the right button, A, Q and the left arrow the left one. A click or tap counts for the door button under it, with 3.5 cm to spare around it, and anywhere else for the right one.
+
+Open does nothing while only residents come. With a monster outside, walking or still waiting, it calls that monster in: it crosses whatever is left of the hallway in the three hops of `leap` and the jump scare starts 0.25 s after the press. Pressed while the doors still open, it waits until they are open, because the scare needs the doorway.
+
+On two floors of a ride, one in each half, the mimic swaps the two buttons. `trickStops` picks them from the seed without drawing from the route's random numbers, only among floors with a mimic and no hint, and if it can not next to the stuck ride and not on a floor where the doors are forced. The swap comes at 36 to 48 percent of the mimic's walk. That is more than 1.2 s after it sets off and more than 1.8 s before it changes, so there is always time to look and press. The mimic keeps its ordinary sign.
+
+Both lamps fade out in 0.1 s, the icons change places in the dark, and 0.15 s later they are back at full light, with a relay tick at 7 percent volume. Two harmless floors and one more mimic floor play the same blink and tick without a swap, so three of five blinks come from a mimic, fewer than the six of eight ordinary floors that hold one. A blink is never a reason to shut the doors.
+
+Until 0.35 s after the blink began, either button shuts the doors. Nobody can react to a change that fast, and a finger that was already on its way should not lose the ride. The order changes back with the same blink and tick during the ride down, and a retry plays the trick once more. The death card names what killed the player: the mimic switched the buttons, or the player opened the doors for it. Whoever never pressed anything reads about the sign they missed, also on a swap floor.
+
+The panel is built in `src/view/panel.ts`: a steel plate with the display, fifteen floor buttons and the two door buttons. The number of the floor the elevator stands on, or rides to, is lit and fades over about 0.4 s. Floors already passed are half as bright. All numbers are one mesh with a colour per button, all rings of light another, and all steel rims a third, so the whole panel takes 12 draw calls. The brushed finish of `surface.ts` replaces the tint of a surface with its own brown, so a part that should look like bare steel uses only a little of it.
+
+The overlay has the same two buttons with the same arrows from `src/view/glyphs.ts` for phones, where the panel is out of view. They read `lampLevel` and `closeSide` like the panel does and can never show another order. With the pointer over a button of the panel both lamps get a little brighter and only that cap rises, so the two stay equally lit.
 
 Two residents and one mimic on each ride hesitate: they slow down, stand for 0.9 to 1.3 s about halfway along, look back and walk on. Only the last visitor in a line does this, so nobody walks through them. Because both kinds do it, stopping proves nothing. Braking and starting again take 4 m/s², and `arrival` counts the time that costs.
 
@@ -50,7 +66,7 @@ The next floor arrives with its lamps at about half strength, so that its shape 
 
 ## Signs
 
-The player has to judge a visitor before it transforms. A mimic looks, walks, speaks and glances around like the resident it copies, except for one small sign that shows for the whole approach, more than 4 s. No sound, flicker or screen effect comes with it.
+The player has to judge a visitor before it transforms. A mimic looks, walks, speaks and glances around like the resident it copies, except for one small sign that shows for the whole approach, more than 4 s. No sound, flicker or screen effect comes with it. The one thing a mimic may do besides is swap the two door buttons midway, see The two buttons. Its sign has been showing since it set off and stays for the full 4 s, and the blink that hides the swap also happens beside residents.
 
 There are four signs, listed in `src/view/signs.ts`. The notice on the left of the screen shows them throughout play. It replaces the small paper notice that hung on the cabin wall, and on a narrow screen it becomes a short strip. To add a sign, add a `Tell`, an entry in that list, a look in `src/view/actors.ts` and a lesson in `src/view/hud.ts`.
 
@@ -81,7 +97,7 @@ The rank on the end screen is the share saved of the residents in reach, less on
 
 ## Lines
 
-`src/view/lines.ts` holds what visitors say. Only the first visitor on a floor speaks on the way in. On the way in a mimic uses the same lines as the resident it copies, so the words give nothing away. It speaks as a monster only once it has been shut out. Lines sit beside the doorway so that they never cover a puddle. On a narrow screen they shrink to one row above the button. Lines and points fade on the simulation clock, which keeps them in step when the game is paused.
+`src/view/lines.ts` holds what visitors say. Only the first visitor on a floor speaks on the way in. On the way in a mimic uses the same lines as the resident it copies, so the words give nothing away. It speaks as a monster only once it has been shut out. Lines sit beside the doorway so that they never cover a puddle. On a narrow screen they shrink to one row above the buttons. Lines and points fade on the simulation clock, which keeps them in step when the game is paused.
 
 ## Characters
 
@@ -105,7 +121,7 @@ The teeth, the jaw, the shape of the head and the blood on the hands follow `loo
 
 ## At the glass
 
-The press decides. Whoever is not aboard by then never gets in, however close it looks. Everything below is for show.
+The press on close decides. Whoever is not aboard by then never gets in, however close it looks. Everything below is for show. The open button only ever calls a monster in, and only while the doors stand open.
 
 Until version 1.10 a monster shut out walked up at 5 m/s at most. Pressed early, that took a second and more, the doors had long been shut, and it was not frightening. A stalker still waiting in the dark never came at all. Now any monster on the floor is at the doors 0.17 s after the press, from any distance. `HOPS` in `src/sim/assail.ts` holds the way: three places with nothing in between, so the eye sees it nearer each time and never sees it walk. Nothing is smoothed between two hops. The hallway lamps go out for a moment, the view narrows by 7 degrees and comes back. The doors take 0.5 s for this instead of 0.32 s, so that head and arms are inside the cabin for about 0.2 s before the leaves push them out. Residents shut out still get the quick doors. Someone already standing at one window leaves the other one to the monster.
 
@@ -205,7 +221,7 @@ On the arcade's page the game gets about 793 x 446 pixels in a browser 1,280 wid
 | over 700 px wide, over 580 px high | the full notice |
 | over 700 px wide, at most 580 px high | the same four signs in smaller type, without the introduction and the closing note. The full notice ends 430 px from the top and a spoken line needs another 122 px, so in a window lower than 552 px the line lay on the last sign |
 | over 700 px wide, at most 420 px high | for a phone on its side: no floor ladder, no heading on the notice, all faces in one row at the end |
-| at most 700 px wide, and touch screens over 580 px high | the signs in short words across the top, a large button at the bottom |
+| at most 700 px wide, and touch screens over 580 px high | the signs in short words across the top, two large buttons at the bottom |
 
 `node tools/fit.ts` opens the built game at eight sizes, shows every line a visitor can say and every message of the route, and fails when two parts of the overlay cover each other or leave the window. Run it after any change to the overlay. It draws the scene once for each picture, because a machine without a graphics card needs most of a second for every frame.
 

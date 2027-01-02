@@ -19,12 +19,15 @@
       <h2>Notice</h2>
       <p>Shut the doors on anyone with</p>
       <ul id="signs"></ul>
-      <p class="foot">Decide before they change.</p>
+      <p class="foot">Look before you press.</p>
     </aside>
     <div id="awards" aria-live="polite"></div>
     <p id="hint" role="status"></p>
     <div id="voice" aria-live="polite"></div>
-    <button id="close" type="button">Close doors <kbd>Space</kbd></button>
+    <div id="doors" role="group" aria-label="Elevator doors">
+      <button id="press-left" class="door" type="button"><kbd>A</kbd></button>
+      <button id="press-right" class="door" type="button"><kbd>Space</kbd></button>
+    </div>
     <button id="mute" type="button" aria-label="Sound">Sound on</button>
     <section id="paused">
       <h2>Paused</h2>
@@ -36,7 +39,7 @@
       <p id="body">The storm has cut the power. Ride down one floor at a time and bring the residents to the ground. Some of the things walking toward you only look like them.</p>
       <ul id="rules">
         <li>One to three visitors come on each floor. <b>Wait</b> and they step inside.</li>
-        <li><b>Press</b> to shut the doors on anything wrong.</li>
+        <li><i class="key" data-glyph="shut"></i> shuts the doors on anything wrong. <i class="key" data-glyph="open"></i> lets it in.</li>
         <li>The notice on screen lists the signs. Decide before they change.</li>
       </ul>
       <div id="rank"></div>

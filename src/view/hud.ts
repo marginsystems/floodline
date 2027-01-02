@@ -1,8 +1,9 @@
 import { FIRST_FLOOR, GROUND_FLOOR, isMimic, isMonster } from '../sim/route.ts'
 import { BARRED_POINTS, boarded, rank, RESCUE_POINTS, score } from '../sim/score.ts'
-import type { Person, Rescue, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
+import type { Person, Rescue, Side, SimEvent, Tell, Visitor, World } from '../sim/types.ts'
 import { STEP } from '../sim/world.ts'
 import { createCaption } from './caption.ts'
+import { createDoors } from './doors.ts'
 import { floorName } from './levels.ts'
 import { greeting, lineFor, type Moment } from './lines.ts'
 import { SIGNS, type Sign } from './signs.ts'
@@ -37,7 +38,7 @@ export function find<T extends Element>(selector: string, type: new () => T): T 
 interface Hud {
   go: HTMLButtonElement
   again: HTMLButtonElement
-  close: HTMLButtonElement
+  doors: Readonly<Record<Side, HTMLButtonElement>>
   mute: HTMLButtonElement
   resume: HTMLButtonElement
   setPaused(on: boolean): void
@@ -158,6 +159,8 @@ function verdict(world: World): string {
 
 function lesson(world: World): string {
   if (!world.killer) return ''
+  if (world.killer.called)
+    return `${world.panel.swapped ? 'It switched the buttons.' : 'You opened the doors for it.'} Press the arrows that point together.`
   if (world.killer.tell === 'stalker' && world.visitors.length === 1)
     return 'It came alone out of the dark. Shut the doors as soon as you see it.'
   const sign = LESSONS[world.killer.tell]
@@ -193,7 +196,11 @@ export function createHud(): Hud {
   const descent = text('#descent')
   const go = find('#go', HTMLButtonElement)
   const again = find('#again', HTMLButtonElement)
-  const close = find('#close', HTMLButtonElement)
+  const doors = createDoors(
+    text('#doors'),
+    find('#press-left', HTMLButtonElement),
+    find('#press-right', HTMLButtonElement),
+  )
   const mute = find('#mute', HTMLButtonElement)
   const resume = find('#resume', HTMLButtonElement)
   const rungs = Array.from({ length: FIRST_FLOOR - GROUND_FLOOR + 1 }, (_, i) =>
@@ -286,7 +293,7 @@ export function createHud(): Hud {
   return {
     go,
     again,
-    close,
+    doors: doors.buttons,
     mute,
     resume,
     setPaused(on) {
@@ -386,6 +393,7 @@ export function createHud(): Hud {
       }
     },
     update(world) {
+      doors.update(world)
       const playing = world.phase !== 'title' && world.phase !== 'dead' && world.phase !== 'escaped'
       if (playing !== lastPlaying) {
         lastPlaying = playing

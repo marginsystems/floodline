@@ -1,36 +1,51 @@
-const KEYS = new Set(['Space', 'Enter', 'KeyE', 'KeyC'])
+import type { Side } from './sim/types.ts'
+
+const KEYS: ReadonlyMap<string, Side> = new Map([
+  ['Space', 'right'],
+  ['Enter', 'right'],
+  ['KeyE', 'right'],
+  ['KeyD', 'right'],
+  ['KeyC', 'right'],
+  ['ArrowRight', 'right'],
+  ['KeyA', 'left'],
+  ['KeyQ', 'left'],
+  ['ArrowLeft', 'left'],
+])
+
+export type Press = Side | 'close'
 
 interface Button {
   press(code: string, repeat?: boolean): boolean
-  tap(): void
-  pad(down: boolean): void
-  consume(): boolean
+  tap(press?: Press): void
+  pad(down: Side | null): void
+  consume(): Press | null
   clear(): void
 }
 
 export function createButton(): Button {
-  let pending = false
-  let padHeld = false
+  let pending: Press | null = null
+  let held: Side | null = null
   return {
     press(code, repeat = false) {
-      if (!KEYS.has(code)) return false
-      if (!repeat) pending = true
+      const side = KEYS.get(code)
+      if (!side) return false
+      if (!repeat) pending = side
       return true
     },
-    tap() {
-      pending = true
+    tap(press = 'close') {
+      pending = press
     },
     pad(down) {
-      if (down && !padHeld) pending = true
-      padHeld = down
+      if (down && down !== held) pending = down
+      held = down
     },
     consume() {
       const was = pending
-      pending = false
+      pending = null
       return was
     },
     clear() {
-      pending = false
+      pending = null
     },
   }
 }

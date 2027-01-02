@@ -1,5 +1,6 @@
 import { LANDED, leap, PRY, pryBeats, pryGap, prySince, pryStops } from './assail.ts'
 import { EXIT_OPEN, glide, sinceSnag, SNAG, snagStop, targetFloor, travelLength, travelShare } from './descent.ts'
+import { closes, closeSide, playTrick, stillPanel, tidy, trickStops, turnPanel } from './panel.ts'
 import {
   createRoute,
   EASE,
@@ -15,7 +16,7 @@ import {
   START_TIME,
 } from './route.ts'
 import { boarded, streakBonus } from './score.ts'
-import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
+import type { Gaits, Plan, Side, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
 
 export const STEP = 1 / 60
 const OPEN_TIME = 0.9
@@ -34,6 +35,7 @@ const EXIT_TO = -16
 const EXIT_GAP = 1.05
 const EXIT_LIMIT = 12
 const MOST_LEAVING = 7
+const CALLED_TIME = 0.25
 const EVEN_STEPS = [0, 0.5]
 const MID_STEP = 0.22
 
@@ -42,6 +44,7 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
   const total = stops.reduce((sum, stop) => sum + stop.visitors.filter((plan) => !isMonster(plan)).length, 0)
   const savable = stops.reduce((sum, stop) => sum + reachable(stop.visitors).length, 0)
   const snag = snagStop(stops, seed)
+  const pries = pryStops(stops, seed, snag)
   return {
     tick: 0,
     seed,
@@ -68,7 +71,9 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     idle: 0,
     nextId: 1,
     snag,
-    pries: pryStops(stops, seed, snag),
+    pries,
+    panel: stillPanel(),
+    tricks: trickStops(stops, seed, snag, pries),
   }
 }
 
@@ -119,6 +124,7 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number, velo
     halted: false,
     paused: 0,
     prying: false,
+    called: false,
   }
 }
 
@@ -241,6 +247,35 @@ function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void 
   moveTo(world, visitor, x, z, events)
 }
 
+function seize(world: World, visitor: Visitor, events: SimEvent[]): void {
+  world.killer = visitor
+  enter(world, 'caught')
+  events.push({ type: 'caught', visitor })
+}
+
+function rush(world: World, visitor: Visitor, events: SimEvent[]): void {
+  const share = leap(visitor.since)
+  visitor.shown = Math.min(1, visitor.shown + STEP * 20)
+  visitor.velocity = 0
+  visitor.yaw = visitor.lastYaw = visitor.yaw * (1 - share)
+  visitor.x = visitor.lastX = visitor.fromX + (laneAt(visitor, SILL_Z) - visitor.fromX) * share
+  visitor.z = visitor.lastZ = visitor.fromZ + (SILL_Z - visitor.fromZ) * share
+  if (visitor.since >= CALLED_TIME) seize(world, visitor, events)
+}
+
+function callIn(world: World, events: SimEvent[]): void {
+  const visitor = world.visitors.find((one) => isMonster(one) && (one.state === 'walking' || one.state === 'waiting'))
+  if (!visitor || visitor.called) return
+  if (visitor.state === 'waiting') {
+    visitor.age = Math.max(0, visitor.age)
+    events.push({ type: 'appear', visitor })
+  }
+  become(visitor, 'walking')
+  visitor.called = true
+  visitor.gait = 'run'
+  if (visitor.shown === 0) events.push({ type: 'reveal', visitor })
+}
+
 function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   if (visitor.state === 'unseen') return
   visitor.age += STEP
@@ -252,6 +287,10 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   }
   switch (visitor.state) {
     case 'walking': {
+      if (visitor.called) {
+        rush(world, visitor, events)
+        return
+      }
       adjustSpeed(visitor)
       if (isMonster(visitor) && visitor.z >= visitor.revealAt) {
         if (visitor.shown === 0) {
@@ -266,9 +305,7 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
       forward(world, visitor, events)
       if (visitor.z < SILL_Z) return
       if (isMonster(visitor)) {
-        world.killer = visitor
-        enter(world, 'caught')
-        events.push({ type: 'caught', visitor })
+        seize(world, visitor, events)
         return
       }
       become(visitor, 'boarding')
@@ -350,6 +387,7 @@ function strain(world: World, events: SimEvent[]): void {
 
 function depart(world: World, events: SimEvent[]): void {
   world.index++
+  tidy(world.panel, events)
   world.visitors = world.visitors.filter((visitor) => visitor.state === 'barred' || visitor.state === 'unseen')
   summon(world)
   enter(world, 'travel')
@@ -388,9 +426,14 @@ function reachGround(world: World, events: SimEvent[]): void {
   events.push({ type: 'ground' })
 }
 
-export function step(world: World, press: boolean): SimEvent[] {
+const PUSHABLE: ReadonlySet<World['phase']> = new Set(['title', 'travel', 'opening', 'open', 'closing', 'shut'])
+
+export function step(world: World, press: boolean, side: Side = closeSide(world)): SimEvent[] {
   const events: SimEvent[] = []
   const before = world.clock
+  const shuts = press && closes(world, side)
+  if (press && PUSHABLE.has(world.phase)) events.push({ type: 'push', side })
+  turnPanel(world.panel, STEP)
   world.tick++
   world.clock += STEP
   world.lastDoor = world.door
@@ -419,19 +462,23 @@ export function step(world: World, press: boolean): SimEvent[] {
       break
     }
     case 'opening':
-      if (press) {
+      if (shuts) {
         shutOut(world, events)
         break
       }
+      if (press) world.panel.called = true
       world.door = Math.min(1, world.clock / OPEN_TIME)
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
       if (world.door >= 1) enter(world, 'open')
       break
     case 'open': {
-      if (press) {
+      if (shuts) {
         shutOut(world, events)
         break
       }
+      if (press || world.panel.called) callIn(world, events)
+      world.panel.called = false
+      playTrick(world, events)
       for (const visitor of world.visitors) {
         moveVisitor(world, visitor, events)
         if (world.killer) break
@@ -505,6 +552,7 @@ export function retry(world: World): void {
   world.retries++
   world.streak = 0
   world.killer = null
+  world.panel = stillPanel()
   world.door = world.lastDoor = 0
   world.visitors = []
   world.floor = (world.stops[world.index]?.floor ?? FIRST_FLOOR) + 1

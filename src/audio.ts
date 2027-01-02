@@ -421,8 +421,12 @@ export function createSound(
     },
     handle(event) {
       switch (event.type) {
-        case 'start':
-          play('switch_click')
+        case 'push':
+          play('switch_click', { gain: 0.8 })
+          tone(150, 0.07, 0.05, 0, 'triangle')
+          break
+        case 'flicker':
+          play('switch_click', { gain: 0.07, rate: 1.7 })
           break
         case 'arrive':
           tone(659, 1.4, 0.12)
@@ -458,7 +462,6 @@ export function createSound(
           tone(587, 0.9, 0.06, 0.1, 'triangle')
           break
         case 'close':
-          play('switch_click', { gain: 0.8 })
           play('shutter_slam', { gain: 0.7, rate: 1.1 })
           break
         case 'snap':

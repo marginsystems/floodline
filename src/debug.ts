@@ -1,4 +1,5 @@
 import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, reachable, SILL_Z } from './sim/route.ts'
+import { stillPanel } from './sim/panel.ts'
 import { streakBonus } from './sim/score.ts'
 import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
 import { step, summon } from './sim/world.ts'
@@ -19,6 +20,7 @@ export interface Staging {
   played?: boolean
   puddle?: boolean
   pry?: boolean
+  swap?: boolean
 }
 
 export interface Angle {
@@ -51,6 +53,7 @@ export function seek(world: World, index: number): void {
   world.visitors = []
   world.killer = null
   world.snag = -1
+  world.panel = stillPanel()
   world.floor = (world.stops[index]?.floor ?? GROUND_FLOOR) + 1
   summon(world)
 }
@@ -99,7 +102,7 @@ export function catchUp(world: World, index: number): void {
 
 export function arrange(
   world: World,
-  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle, pry }: Staging,
+  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle, pry, swap }: Staging,
 ): void {
   route(world)
   const index =
@@ -113,6 +116,7 @@ export function arrange(
       ),
     )
   world.pries = pry ? [index] : []
+  world.tricks = swap ? [{ index, who: 0, swaps: true, share: 0.45 }] : []
   const stop = world.stops[index]
   const plan = stop.visitors.find((item) => item.tell === tell) ?? stop.visitors[0]
   if (played) catchUp(world, index)

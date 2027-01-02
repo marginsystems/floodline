@@ -1,12 +1,13 @@
 import { createReporter, type Arcade } from './arcade.ts'
 import { createSound, type Knocks } from './audio.ts'
 import { arrange, catchUp, finish, seek, type Director } from './debug.ts'
-import { createButton } from './input.ts'
+import { createButton, type Press } from './input.ts'
 import { createClock } from './loop.ts'
 import { isPhone } from './phone.ts'
 import { pilot } from './sim/pilot.ts'
 import { score } from './sim/score.ts'
-import type { Cast, SimEvent, World } from './sim/types.ts'
+import { closeSide } from './sim/panel.ts'
+import type { Cast, Side, SimEvent, World } from './sim/types.ts'
 import { createWorld, retry, STEP, step } from './sim/world.ts'
 import { record } from './tape.ts'
 import { createHud, find } from './view/hud.ts'
@@ -18,7 +19,7 @@ interface Hook extends Director {
   world(): World
   report(): Report
   toggle(layer: Layer, on: boolean): void
-  press(): void
+  press(press?: Press): void
   grab(seconds: number, type?: string): string
   strike(): void
   feet(): number[]
@@ -51,11 +52,13 @@ hud.mute.addEventListener('click', () => {
   hud.mute.blur()
 })
 
-function padDown(): boolean {
+function padDown(): Side | null {
   try {
-    return navigator.getGamepads().some((pad) => pad?.buttons[0]?.pressed === true)
+    const held = (index: number): boolean =>
+      navigator.getGamepads().some((pad) => pad?.buttons[index]?.pressed === true)
+    return held(0) ? 'right' : held(2) ? 'left' : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -109,12 +112,13 @@ async function boot(): Promise<void> {
     emit(step(world, true))
   }
   const tick = (): void => {
-    const press = (ready || world.phase !== 'title') && (button.consume() || (auto && pilot(world, 0.9)))
+    const waiting = !ready && world.phase === 'title'
+    const press = waiting ? null : (button.consume() ?? (auto && pilot(world, 0.9) ? 'close' : null))
     if (press && world.phase === 'dead' && world.clock > 1) {
       retry(world)
       emit([{ type: 'leave' }])
     } else if (press && world.phase === 'escaped' && world.clock > 2) fresh()
-    else emit(step(world, press))
+    else emit(step(world, press !== null, press === 'close' || !press ? closeSide(world) : press))
   }
   const run = (seconds: number): void => {
     for (let i = 0; i < Math.round(seconds / STEP); i++) {
@@ -144,13 +148,29 @@ async function boot(): Promise<void> {
     sound.unlock()
     pause(false)
   })
-  for (const target of [canvas, hud.close])
-    target.addEventListener('pointerdown', (event) => {
+  const reach = (event: PointerEvent, side: () => Side): void => {
+    event.preventDefault()
+    window.focus()
+    sound.unlock()
+    if (running() && !paused) button.tap(side())
+  }
+  canvas.addEventListener('pointerdown', (event) => reach(event, () => stage.sideAt(event) ?? 'right'))
+  canvas.addEventListener('pointermove', (event) => {
+    const side = event.pointerType === 'mouse' ? stage.sideAt(event) : null
+    stage.hover(side)
+    canvas.style.cursor = side ? 'pointer' : ''
+  })
+  canvas.addEventListener('pointerleave', () => stage.hover(null))
+  for (const side of ['left', 'right'] as const) {
+    const door = hud.doors[side]
+    door.addEventListener('pointerdown', (event) => reach(event, () => side))
+    door.addEventListener('keydown', (event) => {
+      if ((event.code !== 'Enter' && event.code !== 'Space') || !running()) return
       event.preventDefault()
-      window.focus()
-      sound.unlock()
-      if (world.phase === 'open' || world.phase === 'opening' || world.phase === 'exiting') button.tap()
+      event.stopPropagation()
+      if (!event.repeat && !paused) button.tap(side)
     })
+  }
   window.addEventListener('keydown', (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     if (event.code === 'KeyM' && !event.repeat) hud.mute.click()
@@ -244,7 +264,7 @@ async function boot(): Promise<void> {
       world: () => world,
       report: () => stage.report(),
       toggle: (layer, on) => stage.toggle(layer, on),
-      press: () => button.tap(),
+      press: (press) => button.tap(press),
       hold(on) {
         held = on
         stepped = false

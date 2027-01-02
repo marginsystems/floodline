@@ -40,7 +40,7 @@ const TOUCH: readonly Size[] = [
 ]
 const MOMENTS: readonly Moment[] = ['call', 'doubt', 'flee', 'thanks', 'plea', 'unmasked']
 const CARD = ['#card > *', '#mute']
-const PLAY = ['#hud', '#descent', '#notice', '#hint', '#voice .line', '#awards', '#close', '#mute']
+const PLAY = ['#hud', '#descent', '#notice', '#hint', '#voice .line', '#awards', '#doors', '#mute']
 
 function speeches(): Speech[] {
   const world = createWorld(1)
@@ -152,6 +152,20 @@ const SCENES: readonly Scene[] = [
       await page.evaluate(() =>
         window.floodline?.stage({ tell: 'neck', z: -0.4, cast: 'clerk', mood: 'calm', stop: 12, played: true }),
       )
+      await until(page, 'dead', 3)
+    },
+  },
+  {
+    name: 'tricked',
+    parts: CARD,
+    lines: [],
+    hints: [],
+    async prepare(page) {
+      await page.evaluate(() => {
+        const hook = window.floodline
+        hook?.stage({ tell: 'neck', z: -2.5, cast: 'clerk', mood: 'calm', stop: 12, played: true, swap: true })
+        hook?.press('right')
+      })
       await until(page, 'dead', 3)
     },
   },

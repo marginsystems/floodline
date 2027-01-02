@@ -5,6 +5,7 @@ export type Phase =
   'title' | 'travel' | 'opening' | 'open' | 'closing' | 'shut' | 'caught' | 'dead' | 'exiting' | 'escaped'
 export type Mood = 'calm' | 'cold' | 'alarm' | 'dark' | 'blackout'
 export type Gait = 'walk' | 'run' | 'creep'
+export type Side = 'left' | 'right'
 
 export interface Stride {
   speed: number
@@ -64,6 +65,22 @@ export interface Visitor extends Plan {
   halted: boolean
   paused: number
   prying: boolean
+  called: boolean
+}
+
+export interface Panel {
+  swapped: boolean
+  flick: number
+  swaps: boolean
+  used: boolean
+  called: boolean
+}
+
+export interface Trick {
+  index: number
+  who: number
+  swaps: boolean
+  share: number
 }
 
 export interface World {
@@ -93,10 +110,14 @@ export interface World {
   nextId: number
   snag: number
   pries: readonly number[]
+  panel: Panel
+  tricks: readonly Trick[]
 }
 
 export type SimEvent =
   | { type: 'start' }
+  | { type: 'push'; side: Side }
+  | { type: 'flicker' }
   | { type: 'arrive'; stop: Stop }
   | { type: 'appear'; visitor: Visitor }
   | { type: 'step'; visitor: Visitor }

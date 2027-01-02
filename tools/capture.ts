@@ -2,6 +2,7 @@ import type { Page } from 'playwright-core'
 import type { Staging } from '../src/debug.ts'
 import { FIRST_FLOOR, GROUND_FLOOR, inWater, LUNGE_AT, PEOPLE, TELLS } from '../src/sim/route.ts'
 import { SNAG, SNAG_AT, TRAVEL_TIME } from '../src/sim/descent.ts'
+import { FLICK } from '../src/sim/panel.ts'
 import type { Mood } from '../src/sim/types.ts'
 import { advance, harness, until } from './harness.ts'
 
@@ -59,6 +60,34 @@ try {
       resume + 0.4,
       resume + 0.9,
     ])
+  }
+  if (wants('panel')) {
+    await pose(page, 'panel-floor', { tell: 'none', z: -4, cast: 'courier', mood: 'calm', stop: 4 })
+    await stage(page, { tell: 'neck', z: -6, cast: 'guard', mood: 'calm', stop: 6, swap: true })
+    await page.evaluate(() => {
+      const hook = window.floodline
+      if (!hook) return
+      for (let i = 0; i < 600 && hook.world().panel.flick < 0; i++) hook.advance(1 / 60)
+    })
+    for (const since of [0, FLICK.dark, FLICK.lit]) {
+      const flick = await page.evaluate(() => window.floodline?.world().panel.flick ?? 0)
+      await advance(page, since - flick)
+      await shot(page, `panel-swap-${Math.round(since * 100)}`, 60)
+    }
+    await advance(page, 0.3)
+    await page.evaluate(() => window.floodline?.press('right'))
+    await advance(page, 0.07)
+    await shot(page, 'panel-wrong-press', 60)
+    await until(page, 'caught', 0.4)
+    await shot(page, 'panel-caught', 60)
+    await until(page, 'dead', 0.5)
+    await shot(page, 'panel-lesson', 1500)
+    await stage(page, { tell: 'eyes', z: -3, cast: 'clerk', mood: 'calm', stop: 7 })
+    await page.evaluate(() => window.floodline?.press('right'))
+    await advance(page, 0.07)
+    await shot(page, 'panel-press', 60)
+    await until(page, 'travel', 0.15)
+    await shot(page, 'panel-next', 60)
   }
   if (wants('descent')) {
     const ride = async (name: string, shares: readonly number[]): Promise<void> => {

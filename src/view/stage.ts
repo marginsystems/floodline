@@ -16,8 +16,9 @@ import { approach, hash, mix, smooth } from '../math.ts'
 import { isPhone } from '../phone.ts'
 import { straining } from '../sim/assail.ts'
 import { glide, sinceSnag, SNAG, targetFloor, travelShare, travelSpeed } from '../sim/descent.ts'
+import { lampLevel } from '../sim/panel.ts'
 import { isMonster } from '../sim/route.ts'
-import type { Cast, SimEvent, World } from '../sim/types.ts'
+import type { Cast, Side, SimEvent, World } from '../sim/types.ts'
 import { currentStop, STEP } from '../sim/world.ts'
 import { BLACKOUT_AT, type Contact } from './assault.ts'
 import { createActors, type Actors } from './actors.ts'
@@ -53,6 +54,8 @@ interface Stage {
   direct(angle: Angle | null): void
   strike(): void
   feet(): number[]
+  sideAt(event: PointerEvent): Side | null
+  hover(side: Side | null): void
   dispose(): void
 }
 
@@ -68,6 +71,7 @@ interface Troupe {
 }
 
 const GRAIN = 0.018
+const NO_FLOOR = Infinity
 const atOnce: Turn = () => Promise.resolve()
 
 function lightning(s: number): number {
@@ -163,7 +167,6 @@ export async function createStage(
   }
 
   let rattle = 0
-  let pressed = 0
   let ready = 0
   let dread = 0
   let stutter = 0
@@ -394,6 +397,13 @@ export async function createStage(
       optics.dispose()
     },
     feet: () => front.actors.feet(),
+    sideAt({ clientX, clientY }) {
+      const box = canvas.getBoundingClientRect()
+      const across = (clientX - box.left) / box.width
+      const down = (clientY - box.top) / box.height
+      return cabin.panel.sideAt(camera, across * 2 - 1, 1 - down * 2)
+    },
+    hover: (side) => cabin.panel.hover(side),
     direct: (angle) => director.direct(angle),
     strike() {
       strike(1, 12)
@@ -419,7 +429,9 @@ export async function createStage(
       switch (event.type) {
         case 'start':
           cabin.glass.wipe()
-          pressed = 1
+          break
+        case 'push':
+          cabin.panel.push(event.side)
           break
         case 'arrive': {
           land()
@@ -447,9 +459,6 @@ export async function createStage(
         case 'reveal':
           stutter = 0.45
           if (here.mood === 'blackout' && light.time.value - storm > 0.5) strike(1, 3)
-          break
-        case 'close':
-          pressed = 1
           break
         case 'shut':
           director.jolt(0.5)
@@ -575,7 +584,6 @@ export async function createStage(
       const scared = threat || stuck(since) || straining(world.visitors) >= 0
       dread = approach(dread, caught ? 1 : scared ? 0.55 : 0, scared || caught ? 6 : 2, dt)
       rattle = rattle < 0.01 ? 0 : approach(rattle, 0, 2.2, dt)
-      pressed = approach(pressed, 0, 8, dt)
       ready = approach(ready, phase === 'open' || phase === 'opening' ? 1 : 0, 8, dt)
 
       here.drips(t, (x, z) => {
@@ -647,9 +655,17 @@ export async function createStage(
       light.copy(own)
       light.casters.value.forEach((c, i) => c.copy(front.light.casters.value[i]))
 
-      cabin.set(door, rattle, pressed, ready, t)
+      cabin.set(door, rattle, t)
       const stop = currentStop(world)
-      cabin.show(
+      cabin.panel.update({
+        floor: phase === 'title' ? NO_FLOOR : moving ? targetFloor(world) : Math.round(world.floor),
+        ready,
+        lamp: lampLevel(world.panel),
+        swapped: world.panel.swapped,
+        cabin: cabinLevel,
+        dt,
+      })
+      cabin.panel.show(
         moving ? targetFloor(world) + 1 - fallen : world.floor,
         moving,
         world.saved.length,
