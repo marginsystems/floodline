@@ -32,7 +32,7 @@ export interface Angle {
 export interface Director {
   angle(angle: Angle | null): void
   stage(staging: Staging): void
-  skip(index: number): void
+  skip(index: number, played?: boolean): void
   finish(saved: number): void
   hold(on: boolean): void
   advance(seconds: number): void
@@ -88,10 +88,18 @@ function tally(world: World, stops: Stop[]): void {
   for (let i = 1; i <= world.best; i++) world.bonus += streakBonus(i)
 }
 
+export function catchUp(world: World, index: number): void {
+  const before = route(world).slice(0, index)
+  world.saved = residents(before)
+  world.lost = stranded(before)
+  tally(world, before)
+}
+
 export function arrange(
   world: World,
   { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle }: Staging,
 ): void {
+  route(world)
   const index =
     at ??
     Math.max(
@@ -104,12 +112,7 @@ export function arrange(
     )
   const stop = world.stops[index]
   const plan = stop.visitors.find((item) => item.tell === tell) ?? stop.visitors[0]
-  const before = route(world).slice(0, index)
-  if (played) {
-    world.saved = residents(before)
-    world.lost = stranded(before)
-    tally(world, before)
-  }
+  if (played) catchUp(world, index)
   stop.mood = mood ?? stop.mood
   stop.hint = ''
   stop.puddle = puddle ?? inWater(tell)

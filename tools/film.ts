@@ -35,6 +35,7 @@ const cue = (page: Page, c: Cue): Promise<void> =>
     const hook = window.floodline
     if (!hook) return
     if (c.do === 'stage') hook.stage(c.staging)
+    if (c.do === 'skip') hook.skip(c.stop, true)
     if (c.do === 'finish') hook.finish(c.saved)
     if (c.do === 'wait') hook.advance(c.seconds)
     if (c.do === 'press') hook.press()
@@ -57,11 +58,11 @@ const takeOver = (page: Page): Promise<void> =>
     }
     const style = document.createElement('style')
     style.textContent = `#mute,#hint{display:none}
-#reel{position:fixed;inset:0;z-index:9;pointer-events:none;display:grid;place-items:center;text-align:center}
-#reel p{position:absolute;top:34px;margin:0;padding:8px 26px 12px;border-radius:4px;background:rgba(6,6,6,.6);font:italic 44px/1.2 Georgia,'DejaVu Serif',serif;color:#f3ecdc;text-shadow:0 2px 10px #000}
-#reel i{position:absolute;inset:0;background:#000}`
+#slate{position:fixed;inset:0;z-index:9;pointer-events:none;display:grid;place-items:center;text-align:center}
+#slate p{position:absolute;top:34px;margin:0;padding:8px 26px 12px;border-radius:4px;background:rgba(6,6,6,.6);font:italic 44px/1.2 Georgia,'DejaVu Serif',serif;color:#f3ecdc;text-shadow:0 2px 10px #000}
+#slate i{position:absolute;inset:0;background:#000}`
     const layer = document.createElement('section')
-    layer.id = 'reel'
+    layer.id = 'slate'
     layer.innerHTML = '<p></p><i></i>'
     document.head.append(style)
     document.body.append(layer)
@@ -71,7 +72,7 @@ const grab = async (page: Page, shot: Shot, t: number, seconds: number): Promise
   await page.evaluate(
     ([shot, t, step]) => {
       const hook = window.floodline
-      const layer = document.getElementById('reel')
+      const layer = document.getElementById('slate')
       if (!hook || !layer || !window.reel) throw Error('no film')
       hook.frame(step)
       window.reel.roll(step * 1000)

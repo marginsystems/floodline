@@ -139,7 +139,7 @@ Open Web Arcade serves the build from a subfolder inside a sandboxed frame. The 
 
 `?debug` exposes `window.floodline`, and `?autoplay` plays by itself for measurements. `?clean` hides the overlay.
 
-`tools/film.ts` films from the gameplay camera with the overlay on. It lays the page out 720 pixels high and scales up, so the text stays readable in a feed, and it steps the overlay's animations by hand so they match the film's clock.
+`tools/film.ts` films from the gameplay camera with the overlay on. It lays the page out 720 pixels high and scales up, so the text stays readable in a feed, and it steps the overlay's animations by hand so they match the film's clock. The shots in `tools/script.ts` go down the tower in order. `stage` puts one chosen visitor on a floor, and `skip` rides to a floor as the route planned it, which is how a whole group gets into the film.
 
 At 1280 x 720 both targets ran at full size with 4x MSAA. The lobby at the end, the heaviest view, took about 100 draw calls and 440,000 triangles across all passes. The corridor with two figures took about 130 draw calls and 145,000 triangles. Frame rate on a real graphics card has not been measured.
 

@@ -1,6 +1,6 @@
 import { createReporter, type Arcade } from './arcade.ts'
 import { createSound, type Knocks } from './audio.ts'
-import { arrange, finish, seek, type Director } from './debug.ts'
+import { arrange, catchUp, finish, seek, type Director } from './debug.ts'
 import { createButton } from './input.ts'
 import { createClock } from './loop.ts'
 import { pilot } from './sim/pilot.ts'
@@ -205,7 +205,8 @@ async function boot(): Promise<void> {
         auto = on
       },
       loaded: () => stage.lobby,
-      skip(index) {
+      skip(index, played) {
+        if (played) catchUp(world, index)
         seek(world, index)
         jump()
       },
