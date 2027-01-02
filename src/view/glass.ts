@@ -98,20 +98,28 @@ export interface Glass {
   breathe(side: number, x: number, y: number, amount: number): void
   update(dt: number, gain: number): void
   wipe(): void
+  warmStamp(): boolean
 }
+
+const STAMP_SEEDS = [3, 16, 29] as const
 
 export function createGlass(): Glass {
   let marked = 0
   const held = new Map<number, Touch>()
+  const seen = new Set<number>()
   const roll = (n: number): number => hash(marked * 7.3 + n * 1.7, 41)
-  const stamps = [3, 16, 29].map((seed) => {
+  const stamps: (HTMLCanvasElement | null)[] = STAMP_SEEDS.map(() => null)
+  const buildStamp = (index: number): HTMLCanvasElement => {
+    const existing = stamps[index]
+    if (existing) return existing
     const canvas = document.createElement('canvas')
-    const pixels = printPixels(DENSITY, seed)
+    const pixels = printPixels(DENSITY, STAMP_SEEDS[index])
     canvas.width = pixels.width
     canvas.height = pixels.height
     canvas.getContext('2d')?.putImageData(pixels, 0, 0)
+    stamps[index] = canvas
     return canvas
-  })
+  }
 
   const panes = new Map(
     [-1, 1].map((side): [number, Pane] => {
@@ -126,6 +134,8 @@ export function createGlass(): Glass {
       const { material, uniforms } = glassMaterial(map)
       const mesh = new Mesh(new PlaneGeometry(WIDE, TALL), material)
       mesh.position.set((side * (PANE.x0 + PANE.x1)) / 2, (PANE.y0 + PANE.y1) / 2, 0)
+      mesh.updateMatrix()
+      mesh.matrixAutoUpdate = false
       mesh.renderOrder = 7
       const pane: Pane = { mesh, ctx, map, uniforms, drips: [], wait: 0, fog: 0, last: 0 }
       clear(pane)
@@ -181,7 +191,7 @@ export function createGlass(): Glass {
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
     ctx.restore()
     pane.last = contact.key
-    const stamp = stamps[marked % stamps.length]
+    const stamp = buildStamp(marked % stamps.length)
     ctx.save()
     ctx.translate(x, y)
     ctx.rotate((contact.left ? 0.14 : -0.14) + (roll(1) - 0.5) * 0.2 + (contact.down ? Math.PI : 0))
@@ -227,7 +237,7 @@ export function createGlass(): Glass {
     panes: [...panes].map(([side, { mesh }]) => ({ mesh, side })),
     touch(contacts, sliding) {
       let struck: Contact | undefined
-      const seen = new Set<number>()
+      seen.clear()
       for (const contact of contacts) {
         if (!onPane(contact.x, contact.y)) continue
         const id = contact.key * 2 + (contact.left ? 1 : 0)
@@ -324,6 +334,12 @@ export function createGlass(): Glass {
       held.clear()
       marked = 0
       for (const pane of panes.values()) clear(pane)
+    },
+    warmStamp() {
+      const next = stamps.findIndex((stamp) => stamp === null)
+      if (next < 0) return false
+      buildStamp(next)
+      return next + 1 < stamps.length
     },
   }
 }

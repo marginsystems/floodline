@@ -199,7 +199,8 @@ function cut(geometry: BufferGeometry, source: MeshStandardMaterial): Cut[] {
   return used.map((part) => {
     const piece = new BufferGeometry()
     for (const [name, attribute] of Object.entries(geometry.attributes)) piece.setAttribute(name, attribute)
-    piece.setIndex(new BufferAttribute(new Uint32Array(lists[part]), 1))
+    const indices = at.count <= 65535 ? new Uint16Array(lists[part]) : new Uint32Array(lists[part])
+    piece.setIndex(new BufferAttribute(indices, 1))
     return { source, part, geometry: piece }
   })
 }
@@ -319,8 +320,13 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
     finish: (place) => finish(place, createLight(light)),
     dress(place, on, parts) {
       const pieces: Pieces = { cabin: new Group(), plates: new Group(), outside: new Group() }
-      for (const { source, part, geometry } of cutsOf(place))
-        if (parts.includes(part)) pieces[part].add(new Mesh(geometry, material(place, source, on)))
+      for (const { source, part, geometry } of cutsOf(place)) {
+        if (!parts.includes(part)) continue
+        const mesh = new Mesh(geometry, material(place, source, on))
+        mesh.updateMatrix()
+        mesh.matrixAutoUpdate = false
+        pieces[part].add(mesh)
+      }
       return pieces
     },
     surface(place, name) {

@@ -11,7 +11,7 @@ import {
   Texture,
   WebGLRenderTarget,
 } from 'three'
-import { drawnIn, forget, picturesIn, warm, type Oven } from '../src/view/warm.ts'
+import { drawnIn, forget, picturesIn, turnsPictures, warm, type Oven } from '../src/view/warm.ts'
 
 class Bitmap {
   closed = false
@@ -86,4 +86,11 @@ test('a picture the graphics card holds gives up its copy in memory and keeps it
   assert.equal(map.source.dataReady, false)
   assert.equal(map.version, version)
   assert.equal(drawn.source.dataReady, true)
+})
+
+test('turnsPictures caches its probe and reports false without a document', async () => {
+  const first = turnsPictures()
+  const second = turnsPictures()
+  assert.equal(first, second)
+  assert.equal(await first, false)
 })

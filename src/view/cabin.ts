@@ -5,6 +5,8 @@ import {
   Color,
   CylinderGeometry,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -13,6 +15,7 @@ import {
   type Material,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { wobble } from '../math.ts'
 import type { Place } from './assets.ts'
 import type { Vec3 } from './field.ts'
@@ -44,11 +47,22 @@ function screen(width: number, height: number): Screen {
   return { ctx, map }
 }
 
-function part(parent: Group, geometry: BufferGeometry, material: Material, at: Vec3): Mesh {
+function part(parent: Group, geometry: BufferGeometry, material: Material, at: Vec3, freeze = true): Mesh {
   const mesh = new Mesh(geometry, material)
   mesh.position.set(...at)
+  if (freeze) {
+    mesh.updateMatrix()
+    mesh.matrixAutoUpdate = false
+  }
   parent.add(mesh)
   return mesh
+}
+
+function merge(parts: BufferGeometry[]): BufferGeometry {
+  const merged = mergeGeometries(parts)
+  for (const geometry of parts) geometry.dispose()
+  if (!merged) throw Error('Could not merge cabin geometry')
+  return merged
 }
 
 function glowing(map: CanvasTexture, gain: number): MeshBasicMaterial {
@@ -94,35 +108,33 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     const h = 2.18
     const d = 0.04
     const hole = PANE
-    const slab = (
-      x0: number,
-      x1: number,
-      y0: number,
-      y1: number,
-      material: Material = steel.material,
-      depth = d,
-    ): Mesh => {
+    const steelParts: BufferGeometry[] = []
+    const darkParts: BufferGeometry[] = []
+    const slab = (x0: number, x1: number, y0: number, y1: number, list: BufferGeometry[], depth = d): void => {
       const box = new BoxGeometry(x1 - x0, y1 - y0, depth)
       const cx = side * (x0 + x1) * 0.5
       const cy = (y0 + y1) / 2
+      box.translate(cx, cy, 0)
       const pos = box.getAttribute('position')
       const local = new Float32Array(pos.count * 2)
-      for (let i = 0; i < pos.count; i++) local.set([pos.getX(i) + cx + side * 3, pos.getY(i) + cy], i * 2)
+      for (let i = 0; i < pos.count; i++) local.set([pos.getX(i) + side * 3, pos.getY(i)], i * 2)
       box.setAttribute('uv1', new BufferAttribute(local, 2))
-      return part(leaf, box, material, [cx, cy, 0])
+      list.push(box)
     }
-    slab(0.024, hole.x0, 0, h)
-    slab(hole.x1, w, 0, h)
-    slab(hole.x0, hole.x1, 0, hole.y0)
-    slab(hole.x0, hole.x1, hole.y1, h)
-    slab(0, 0.024, 0, h, dark.material, d - 0.008)
+    slab(0.024, hole.x0, 0, h, steelParts)
+    slab(hole.x1, w, 0, h, steelParts)
+    slab(hole.x0, hole.x1, 0, hole.y0, steelParts)
+    slab(hole.x0, hole.x1, hole.y1, h, steelParts)
+    slab(0, 0.024, 0, h, darkParts, d - 0.008)
     const f = 0.025
     const lip = 0.006
-    slab(hole.x0 - f, hole.x1 + f, hole.y0 - f, hole.y0 + lip, dark.material, d + 0.014)
-    slab(hole.x0 - f, hole.x1 + f, hole.y1 - lip, hole.y1 + f, dark.material, d + 0.014)
-    slab(hole.x0 - f, hole.x0 + lip, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
-    slab(hole.x1 - lip, hole.x1 + f, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
-    slab(0.06, w - 0.06, 0.1, 0.3, dark.material, d + 0.008)
+    slab(hole.x0 - f, hole.x1 + f, hole.y0 - f, hole.y0 + lip, darkParts, d + 0.014)
+    slab(hole.x0 - f, hole.x1 + f, hole.y1 - lip, hole.y1 + f, darkParts, d + 0.014)
+    slab(hole.x0 - f, hole.x0 + lip, hole.y0 + lip, hole.y1 - lip, darkParts, d + 0.014)
+    slab(hole.x1 - lip, hole.x1 + f, hole.y0 + lip, hole.y1 - lip, darkParts, d + 0.014)
+    slab(0.06, w - 0.06, 0.1, 0.3, darkParts, d + 0.008)
+    part(leaf, merge(steelParts), steel.material, [0, 0, 0])
+    part(leaf, merge(darkParts), dark.material, [0, 0, 0])
     for (const pane of glass.panes) if (pane.side === side) leaf.add(pane.mesh)
     group.add(leaf)
     return { leaf, side }
@@ -130,28 +142,45 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
 
   const panel = new Group()
   panel.position.set(0.875, 1.42, 0.06)
+  panel.updateMatrix()
+  panel.matrixAutoUpdate = false
   group.add(panel)
   part(panel, new RoundedBoxGeometry(0.34, 1.0, 0.024, 2, 0.008), plate.material, [0, 0, 0.012])
-  part(panel, new RoundedBoxGeometry(0.3, 0.2, 0.02, 2, 0.006), dark.material, [0, 0.36, 0.03])
+  const upperFrame = new RoundedBoxGeometry(0.3, 0.2, 0.02, 2, 0.006)
+  upperFrame.translate(0, 0.36, 0.03)
+  const lowerFrame = new RoundedBoxGeometry(0.3, 0.2, 0.03, 2, 0.008)
+  lowerFrame.translate(0, -0.3, 0.034)
+  part(panel, merge([upperFrame, lowerFrame]), dark.material, [0, 0, 0])
   const display = screen(384, 256)
   const displayMat = glowing(display.map, 0.7)
   part(panel, new PlaneGeometry(0.27, 0.18), displayMat, [0, 0.36, 0.043])
 
-  const knob = new CylinderGeometry(0.026, 0.028, 0.016, 32)
-  knob.rotateX(Math.PI / 2)
-  const lamps: MeshBasicMaterial[] = []
-  for (let i = 0; i < 8; i++) {
+  const lampCount = 8
+  const knobParts: BufferGeometry[] = []
+  const dot = new CylinderGeometry(0.014, 0.014, 0.004, 24)
+  dot.rotateX(Math.PI / 2)
+  const lampMat = new MeshBasicMaterial({ color: new Color(1, 1, 1) })
+  const lamps = new InstancedMesh(dot, lampMat, lampCount)
+  const lampMatrix = new Matrix4()
+  const lampColor = new Color(0.05, 0.03, 0.01)
+  for (let i = 0; i < lampCount; i++) {
     const x = i % 2 ? 0.065 : -0.065
     const y = 0.19 - Math.floor(i / 2) * 0.085
-    part(panel, knob, brass.material, [x, y, 0.03])
-    const lamp = new MeshBasicMaterial({ color: new Color(0.05, 0.03, 0.01) })
-    const dot = new CylinderGeometry(0.014, 0.014, 0.004, 24)
-    dot.rotateX(Math.PI / 2)
-    part(panel, dot, lamp, [x, y, 0.04])
-    lamps.push(lamp)
+    const knob = new CylinderGeometry(0.026, 0.028, 0.016, 32)
+    knob.rotateX(Math.PI / 2)
+    knob.translate(x, y, 0.03)
+    knobParts.push(knob)
+    lampMatrix.makeTranslation(x, y, 0.04)
+    lamps.setMatrixAt(i, lampMatrix)
+    lamps.setColorAt(i, lampColor)
   }
+  part(panel, merge(knobParts), brass.material, [0, 0, 0])
+  lamps.instanceMatrix.needsUpdate = true
+  if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true
+  lamps.updateMatrix()
+  lamps.matrixAutoUpdate = false
+  panel.add(lamps)
 
-  part(panel, new RoundedBoxGeometry(0.3, 0.2, 0.03, 2, 0.008), dark.material, [0, -0.3, 0.034])
   const label = screen(512, 300)
   label.ctx.fillStyle = '#b3200f'
   label.ctx.fillRect(0, 0, 512, 300)
@@ -227,8 +256,13 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
       ctx.fillText(`${saved}/${total} SAFE`, 192, 218)
       ctx.shadowBlur = 0
       map.needsUpdate = true
-      const lit = Math.round((saved / Math.max(1, total)) * lamps.length)
-      lamps.forEach((lamp, i) => (i < lit ? lamp.color.setRGB(1.1, 0.6, 0.2) : lamp.color.setRGB(0.03, 0.018, 0.008)))
+      const lit = Math.round((saved / Math.max(1, total)) * lampCount)
+      for (let i = 0; i < lampCount; i++) {
+        if (i < lit) lampColor.setRGB(1.1, 0.6, 0.2)
+        else lampColor.setRGB(0.03, 0.018, 0.008)
+        lamps.setColorAt(i, lampColor)
+      }
+      if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true
     },
   }
 }

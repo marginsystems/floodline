@@ -12,7 +12,7 @@ export interface Oven {
 export type Turn = () => Promise<void>
 
 const SIZE = { width: 1, height: 2 }
-const OPTIONS: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }
+export const BITMAP_OPTIONS: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }
 
 export function drawnIn(roots: readonly Object3D[]): Drawn[] {
   const found: Drawn[] = []
@@ -23,7 +23,7 @@ export function drawnIn(roots: readonly Object3D[]): Drawn[] {
   return found
 }
 
-function picturesOf(material: Material): Texture[] {
+export function picturesOf(material: Material): Texture[] {
   const values: unknown[] =
     material instanceof ShaderMaterial
       ? Object.values(material.uniforms).map((uniform): unknown => uniform.value)
@@ -39,17 +39,18 @@ export function picturesIn(roots: readonly Object3D[]): Set<Texture> {
 const blobOf = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
   new Promise((done) => canvas.toBlob((blob) => done(blob)))
 
-async function turnsPictures(): Promise<boolean> {
+async function probeTurns(): Promise<boolean> {
+  if (typeof document === 'undefined' || typeof createImageBitmap === 'undefined') return false
   const canvas = Object.assign(document.createElement('canvas'), SIZE)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx || typeof createImageBitmap === 'undefined') return false
+  if (!ctx) return false
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, 1, 1)
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 1, 1, 1)
   const blob = await blobOf(canvas)
   if (!blob) return false
-  const turned = await createImageBitmap(blob, { ...OPTIONS, imageOrientation: 'flipY' })
+  const turned = await createImageBitmap(blob, { ...BITMAP_OPTIONS, imageOrientation: 'flipY' })
   ctx.drawImage(turned, 0, 0)
   turned.close()
   return ctx.getImageData(0, 1, 1, 1).data[0] > 200
@@ -57,15 +58,19 @@ async function turnsPictures(): Promise<boolean> {
 
 let able: Promise<boolean> | null = null
 
+export function turnsPictures(): Promise<boolean> {
+  able ??= probeTurns().catch(() => false)
+  return able
+}
+
 async function decode(map: Texture): Promise<ImageBitmap | null> {
   const image: unknown = map.image
   if (!(image instanceof HTMLImageElement)) return null
   try {
-    able ??= turnsPictures()
-    if (!(await able)) return null
+    if (!(await turnsPictures())) return null
     const response = await fetch(image.src)
     return await createImageBitmap(await response.blob(), {
-      ...OPTIONS,
+      ...BITMAP_OPTIONS,
       imageOrientation: map.flipY ? 'flipY' : 'none',
     })
   } catch {

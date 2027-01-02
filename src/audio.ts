@@ -37,6 +37,7 @@ interface Voice {
 interface Loop {
   gain: GainNode
   trim: number
+  target: number
 }
 
 interface Tape {
@@ -48,6 +49,7 @@ export interface Sound {
   unlock(): void
   load(): Promise<void>
   hold(on: boolean): void
+  close(): void
   setMuted(muted: boolean): void
   muted(): boolean
   handle(event: SimEvent, world: World): void
@@ -169,6 +171,18 @@ export function createSound(
   let droneTone: BiquadFilterNode | null = null
   const pending: (() => void)[] = []
   let loading = false
+  let held = false
+  let lastDroneGain = NaN
+  let lastDroneCutoff = NaN
+  let lastHallFreq = NaN
+  let lastHumGain = NaN
+  let lastMotorDetune = NaN
+  const changed = (next: number, prev: number, eps: number): boolean => !(Math.abs(next - prev) <= eps)
+
+  const onStateChange = (): void => {
+    if (!speaker || muted || held) return
+    if ((speaker.state as string) === 'interrupted') speaker.resume().catch(() => undefined)
+  }
 
   const play = (clip: Clip, voice: Voice = {}, outside = false): void => {
     const buffer = buffers.get(clip)
@@ -222,19 +236,32 @@ export function createSound(
     gain.gain.value = 0
     source.connect(gain).connect(outside ? hall : master)
     source.start()
-    loops.set(clip, { gain, trim: trims.get(clip) ?? 1 })
+    loops.set(clip, { gain, trim: trims.get(clip) ?? 1, target: NaN })
   }
 
   const level = (clip: Clip, value: number): void => {
     const found = loops.get(clip)
-    if (ctx && found) found.gain.gain.setTargetAtTime(value * found.trim, now(), 0.15)
+    if (!ctx || !found) return
+    const next = value * found.trim
+    if (Math.abs(next - found.target) <= 1e-5) return
+    found.target = next
+    found.gain.gain.setTargetAtTime(next, now(), 0.15)
   }
 
   const start = async (): Promise<void> => {
-    if (!tape) speaker = new AudioContext()
+    if (!tape) {
+      speaker = new AudioContext()
+      speaker.addEventListener('statechange', onStateChange)
+      speaker.resume().catch(() => undefined)
+    }
     const audio = tape?.context ?? speaker
     if (!audio) return
     ctx = audio
+    lastDroneGain = NaN
+    lastDroneCutoff = NaN
+    lastHallFreq = NaN
+    lastHumGain = NaN
+    lastMotorDetune = NaN
     master = audio.createGain()
     master.gain.value = muted ? 0 : 0.8
     const limiter = audio.createDynamicsCompressor()
@@ -318,7 +345,27 @@ export function createSound(
       else if (speaker && speaker.state !== 'running') speaker.resume().catch(() => undefined)
     },
     hold(on) {
-      if (speaker) (on ? speaker.suspend() : speaker.resume()).catch(() => undefined)
+      held = on
+      if (!speaker) return
+      if (on) speaker.suspend().catch(() => undefined)
+      else if (!muted) speaker.resume().catch(() => undefined)
+    },
+    close() {
+      if (speaker) {
+        speaker.removeEventListener('statechange', onStateChange)
+        speaker.close().catch(() => undefined)
+      }
+      ctx = null
+      speaker = null
+      master = null
+      hall = null
+      hum = null
+      drone = null
+      droneTone = null
+      motor.length = 0
+      loops.clear()
+      pending.length = 0
+      loading = false
     },
     setMuted(value) {
       muted = value
@@ -335,17 +382,36 @@ export function createSound(
     },
     update(world) {
       if (!ctx || !hall || !hum) return
+      const at = now()
       if (drone && droneTone) {
         const { gain, cutoff } = droneFor(world)
-        drone.gain.setTargetAtTime(gain, now(), 0.8)
-        droneTone.frequency.setTargetAtTime(cutoff, now(), 0.8)
+        if (changed(gain, lastDroneGain, 1e-5)) {
+          lastDroneGain = gain
+          drone.gain.setTargetAtTime(gain, at, 0.8)
+        }
+        if (changed(cutoff, lastDroneCutoff, 1e-3)) {
+          lastDroneCutoff = cutoff
+          droneTone.frequency.setTargetAtTime(cutoff, at, 0.8)
+        }
       }
       const blackout = currentStop(world)?.mood === 'blackout'
       const out = world.phase === 'exiting' || world.phase === 'escaped'
-      hall.frequency.setTargetAtTime(300 + world.door * 9000, now(), 0.05)
+      const hallFreq = 300 + world.door * 9000
+      if (changed(hallFreq, lastHallFreq, 1e-2)) {
+        lastHallFreq = hallFreq
+        hall.frequency.setTargetAtTime(hallFreq, at, 0.05)
+      }
       const speed = travelSpeed(world)
-      hum.gain.setTargetAtTime(out ? 0 : 0.015 + speed * 0.11, now(), 0.12)
-      for (const osc of motor) osc.detune.setTargetAtTime(speed * 500, now(), 0.12)
+      const humGain = out ? 0 : 0.015 + speed * 0.11
+      if (changed(humGain, lastHumGain, 1e-5)) {
+        lastHumGain = humGain
+        hum.gain.setTargetAtTime(humGain, at, 0.12)
+      }
+      const detune = speed * 500
+      if (changed(detune, lastMotorDetune, 1e-2)) {
+        lastMotorDetune = detune
+        for (const osc of motor) osc.detune.setTargetAtTime(detune, at, 0.12)
+      }
       level('rain_booth_loop', out ? 0.06 : 0.15 + world.door * 0.15)
       level('fluor_buzz_loop', out || blackout ? 0 : world.door * 0.12)
       const near = blackout || world.visitors.some((v) => v.state === 'walking' && v.z > -6)

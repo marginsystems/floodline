@@ -51,6 +51,13 @@ void main(){
   gl_FragColor = vec4(sum / total, 1.);
 }`
 
+const BLUR_TAPS = Array.from({ length: 12 }, (_, i) => {
+  const f = i + 0.5
+  const r = Math.sqrt(f / 12)
+  const a = f * 2.4
+  return `tapBlur(q, vec2(${(Math.cos(a) * r).toFixed(6)}, ${(Math.sin(a) * r).toFixed(6)}) * s, shock, f0, f1, sum, total);`
+}).join('\n    ')
+
 export const GRADE = `
 varying vec2 vUv;
 uniform sampler2D frame, depth, glow, shafts;
@@ -66,6 +73,11 @@ vec3 aces(vec3 c){
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float dist(vec2 uv){ float z = texture2D(depth, uv).x; return clip.x * clip.y / mix(clip.y, clip.x, z); }
 float circle(float d){ return smoothstep(focus * 2.2, focus * 6., d) * 1.4; }
+void tapBlur(vec2 q, vec2 o, float shock, float f0, float f1, inout vec3 sum, inout float total){
+  float w = shock > 0. ? 1. : smoothstep(f0, f1, dist(q + o));
+  sum += texture2D(frame, q + o).rgb * w;
+  total += w;
+}
 
 void main(){
   vec2 q = vUv;
@@ -75,17 +87,14 @@ void main(){
   float d = dist(q);
   float blur = circle(d) + shock * 3. * smoothstep(.7, 1.6, d);
   if (blur > .05) {
+    vec2 s = blur * pixel * (1. / pixel.y) / 1080.;
+    float f0 = focus * 1.5, f1 = focus * 2.5;
     vec3 sum = c; float total = 1.;
-    for (int i = 0; i < 12; i++) {
-      float f = float(i) + .5;
-      vec2 o = vec2(cos(f * 2.4), sin(f * 2.4)) * sqrt(f / 12.) * blur * pixel * (1. / pixel.y) / 1080.;
-      float w = shock > 0. ? 1. : smoothstep(focus * 1.5, focus * 2.5, dist(q + o));
-      sum += texture2D(frame, q + o).rgb * w; total += w;
-    }
+    ${BLUR_TAPS}
     c = sum / total;
   }
   c += texture2D(glow, q).rgb * bloom;
-  c += texture2D(shafts, q).rgb * rays;
+  if (rays > .001) c += texture2D(shafts, q).rgb * rays;
   c = aces(c);
   float l = dot(c, vec3(.2126, .7152, .0722));
   c = mix(vec3(l), c, .86 - dread * .25 + dawn * .15);

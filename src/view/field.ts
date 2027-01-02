@@ -114,24 +114,25 @@ export function emptyCube(): Cube {
 
 export function sampleField(grid: Grid, values: Float32Array, at: Vec3, out: Cube): Cube {
   out.fill(0)
-  const cell = [0, 0, 0]
-  const mix = [0, 0, 0]
-  for (let axis = 0; axis < 3; axis++) {
-    const last = grid.counts[axis] - 1
-    const t = Math.min(last, Math.max(0, (at[axis] - grid.origin[axis]) / grid.spacing[axis]))
-    cell[axis] = Math.min(Math.max(0, last - 1), Math.floor(t))
-    mix[axis] = t - cell[axis]
-  }
   const [nx, ny, nz] = grid.counts
+  const tx = Math.min(nx - 1, Math.max(0, (at[0] - grid.origin[0]) / grid.spacing[0]))
+  const ty = Math.min(ny - 1, Math.max(0, (at[1] - grid.origin[1]) / grid.spacing[1]))
+  const tz = Math.min(nz - 1, Math.max(0, (at[2] - grid.origin[2]) / grid.spacing[2]))
+  const cx = Math.min(Math.max(0, nx - 2), Math.floor(tx))
+  const cy = Math.min(Math.max(0, ny - 2), Math.floor(ty))
+  const cz = Math.min(Math.max(0, nz - 2), Math.floor(tz))
+  const mx = tx - cx
+  const my = ty - cy
+  const mz = tz - cz
   for (let corner = 0; corner < 8; corner++) {
     const dx = corner & 1
     const dy = (corner >> 1) & 1
     const dz = corner >> 2
-    const weight = (dx ? mix[0] : 1 - mix[0]) * (dy ? mix[1] : 1 - mix[1]) * (dz ? mix[2] : 1 - mix[2])
+    const weight = (dx ? mx : 1 - mx) * (dy ? my : 1 - my) * (dz ? mz : 1 - mz)
     if (weight === 0) continue
-    const x = Math.min(nx - 1, cell[0] + dx)
-    const y = Math.min(ny - 1, cell[1] + dy)
-    const z = Math.min(nz - 1, cell[2] + dz)
+    const x = Math.min(nx - 1, cx + dx)
+    const y = Math.min(ny - 1, cy + dy)
+    const z = Math.min(nz - 1, cz + dz)
     const start = ((z * ny + y) * nx + x) * STRIDE
     for (let i = 0; i < STRIDE; i++) out[i] += values[start + i] * weight
   }

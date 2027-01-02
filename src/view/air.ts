@@ -12,6 +12,7 @@ import {
   Points,
   ShaderMaterial,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { BakeInfo } from './field.ts'
 import { COMMON, withLight, type Light, type Uniforms } from './light.ts'
 import { MAIN_ONLY } from './optics.ts'
@@ -150,30 +151,48 @@ export function createAir(light: Light, info: BakeInfo): Air {
     if (mainOnly) mesh.layers.set(MAIN_ONLY)
     mesh.renderOrder = 5
     mesh.frustumCulled = false
+    mesh.updateMatrix()
+    mesh.matrixAutoUpdate = false
     group.add(mesh)
+  }
+  const combine = (parts: BufferGeometry[], material: ShaderMaterial, mainOnly = true): void => {
+    if (!parts.length) return
+    const merged = mergeGeometries(parts)
+    for (const part of parts) part.dispose()
+    if (merged) add(new Mesh(merged, material), mainOnly)
   }
   const shaft = glow(SHAFT)
   if (!dawn) {
+    const cones: BufferGeometry[] = []
     for (const [x, y, z] of info.lamps) {
-      const cone = new Mesh(new CylinderGeometry(0.4, 1.2, y, 48, 1, true), shaft)
-      cone.scale.set(1, 1, 0.85)
-      cone.position.set(x, y / 2, z)
-      add(cone, false)
+      const cone = new CylinderGeometry(0.4, 1.2, y, 48, 1, true)
+      const pos = cone.getAttribute('position')
+      const norm = cone.getAttribute('normal')
+      for (let i = 0; i < pos.count; i++) {
+        pos.setXYZ(i, pos.getX(i) + x, pos.getY(i) + y / 2, pos.getZ(i) * 0.85 + z)
+        norm.setZ(i, norm.getZ(i) * 0.85)
+      }
+      cones.push(cone)
     }
+    combine(cones, shaft, false)
     const mist = glow(MIST)
+    const cards: BufferGeometry[] = []
     for (let z = -8; z > info.exit + 1; z -= 1.9) {
-      const card = new Mesh(new PlaneGeometry(2.6, 1.6), mist)
-      card.position.set(0, 0.8, z)
-      add(card)
+      const card = new PlaneGeometry(2.6, 1.6)
+      card.translate(0, 0.8, z)
+      cards.push(card)
     }
+    combine(cards, mist)
   }
   const rays = glow(RAYS, { rayColor: { value: dawn ? new Color(1.6, 1.15, 0.75) : new Color(0.45, 0.62, 1) } })
+  const beams: BufferGeometry[] = []
   for (let i = 0; i < 5; i++) {
-    const beam = new Mesh(new PlaneGeometry(dawn ? 3 : 1.8, 8), rays)
-    beam.rotation.x = -Math.PI / 2 + 0.1
-    beam.position.set(0, 0.4 + i * 0.4, info.exit + 4)
-    add(beam)
+    const beam = new PlaneGeometry(dawn ? 3 : 1.8, 8)
+    beam.rotateX(-Math.PI / 2 + 0.1)
+    beam.translate(0, 0.4 + i * 0.4, info.exit + 4)
+    beams.push(beam)
   }
+  combine(beams, rays)
 
   let s = 7
   const rnd = (): number => (s = (s * 16807) % 2147483647) / 2147483647

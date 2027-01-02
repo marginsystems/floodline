@@ -121,6 +121,7 @@ function passer(host: HTMLElement, most: number): Passer {
       live.push({ element, until: now + seconds })
     },
     tick(now) {
+      if (live.length === 0) return
       for (const item of live) if (now >= item.until) drop(item, now)
       live = live.filter((item) => {
         if (now < item.until + FADE_TIME) return true
@@ -205,6 +206,14 @@ export function createHud(): Hud {
   let pending = ''
   let marked = ''
   let rolls: Roll[] = []
+  let lastPlaying = false
+  let lastReady = false
+  let lastOpening = false
+  let lastCaught = false
+  let lastLeaving = false
+  let lastBad = false
+  let lastShown = false
+  let lastCar = ''
 
   const clock = (world: World): number => world.tick * STEP
   const say = (world: World, text: string, seconds: number, bad = false): void => {
@@ -378,10 +387,25 @@ export function createHud(): Hud {
     },
     update(world) {
       const playing = world.phase !== 'title' && world.phase !== 'dead' && world.phase !== 'escaped'
-      document.body.classList.toggle('playing', playing)
-      document.body.classList.toggle('ready', world.phase === 'open')
-      document.body.classList.toggle('opening', world.phase === 'opening')
-      document.body.classList.toggle('caught', world.phase === 'caught')
+      if (playing !== lastPlaying) {
+        lastPlaying = playing
+        document.body.classList.toggle('playing', playing)
+      }
+      const isReady = world.phase === 'open'
+      if (isReady !== lastReady) {
+        lastReady = isReady
+        document.body.classList.toggle('ready', isReady)
+      }
+      const isOpening = world.phase === 'opening'
+      if (isOpening !== lastOpening) {
+        lastOpening = isOpening
+        document.body.classList.toggle('opening', isOpening)
+      }
+      const isCaught = world.phase === 'caught'
+      if (isCaught !== lastCaught) {
+        lastCaught = isCaught
+        document.body.classList.toggle('caught', isCaught)
+      }
       if (pending && world.visitors.some((v) => isMimic(v) && v.state === 'walking' && v.age > 1 && v.z > -6.5)) {
         say(world, pending, 4.5, true)
         pending = ''
@@ -398,10 +422,20 @@ export function createHud(): Hud {
       voice.tick(clock(world))
       caption.tick(clock(world))
       write(hint, caption.text)
-      hint.classList.toggle('bad', caption.bad)
-      hint.classList.toggle('shown', caption.shown)
+      if (caption.bad !== lastBad) {
+        lastBad = caption.bad
+        hint.classList.toggle('bad', caption.bad)
+      }
+      if (caption.shown !== lastShown) {
+        lastShown = caption.shown
+        hint.classList.toggle('shown', caption.shown)
+      }
       write(points, String(score(world)))
-      document.body.classList.toggle('leaving', world.phase === 'exiting')
+      const isLeaving = world.phase === 'exiting'
+      if (isLeaving !== lastLeaving) {
+        lastLeaving = isLeaving
+        document.body.classList.toggle('leaving', isLeaving)
+      }
       const was = floor.textContent
       if (write(floor, floorName(world.floor)) && was && world.phase === 'travel') {
         reel.dataset.was = was
@@ -410,7 +444,11 @@ export function createHud(): Hud {
         reel.classList.add('rolling')
       }
       const down = Math.min(1, Math.max(0, (FIRST_FLOOR - world.floor) / (FIRST_FLOOR - GROUND_FLOOR)))
-      car.style.transform = `translateX(${(down * (rungs.length - 1) * 100).toFixed(1)}%)`
+      const carShift = `translateX(${(down * (rungs.length - 1) * 100).toFixed(1)}%)`
+      if (carShift !== lastCar) {
+        lastCar = carShift
+        car.style.transform = carShift
+      }
       mark(world)
       if (write(saved, `${world.saved.length}/${world.total}`) && world.saved.length) {
         saved.classList.add('bump')

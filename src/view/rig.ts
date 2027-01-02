@@ -62,6 +62,7 @@ export interface Rig {
   grip(left: boolean, grip: Grip, weight: number): void
   stare(roll: number, pitch: number, weight: number): void
   carry(on: boolean): void
+  setLayers(layer: number, casts: boolean): void
 }
 
 export type Maker = (cast: Cast, layer: number, casts: boolean) => Rig
@@ -147,10 +148,14 @@ const qa = new Quaternion()
 const qb = new Quaternion()
 const qc = new Quaternion()
 const inv = new Quaternion()
+const euler = new Euler()
 const axis = new Vector3()
 const X = new Vector3(1, 0, 0)
 const Y = new Vector3(0, 1, 0)
 const Z = new Vector3(0, 0, 1)
+const SPINE_STRETCH: readonly BoneName[] = ['Spine1', 'Spine2', 'Neck']
+const ARM_STRETCH: readonly BoneName[] = ['LeftForeArm', 'LeftHand', 'RightForeArm', 'RightHand']
+const LEG_STRETCH: readonly BoneName[] = ['LeftLeg', 'LeftFoot', 'RightLeg', 'RightFoot']
 
 export function stillWarp(): Warp {
   return {
@@ -191,18 +196,17 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
   const [leftEye, rightEye] = mask.eyes
   const skin = createSkin(light, body.height, [Math.min(1, leftEye), Math.min(1, rightEye)])
   const faces: Pick<Mesh, 'morphTargetDictionary' | 'morphTargetInfluences'>[] = []
-  const dress = (node: Object3D): void => {
-    node.layers.set(layer)
-    if (casts) node.layers.enable(CASTER_LAYER)
-  }
+  const layered: { node: Object3D; shadow: boolean }[] = []
   scene.traverse((node) => {
     if (!(node instanceof Mesh)) return
     const source: unknown = node.material
     if (!(source instanceof MeshStandardMaterial)) return
     node.material = skin.material(source, model.dread)
     node.frustumCulled = false
-    dress(node)
-    if (node instanceof SkinnedMesh && (source.alphaTest > 0 || source.transparent)) node.layers.disable(CASTER_LAYER)
+    const shadow = !(node instanceof SkinnedMesh && (source.alphaTest > 0 || source.transparent))
+    node.layers.set(layer)
+    if (casts && shadow) node.layers.enable(CASTER_LAYER)
+    layered.push({ node, shadow })
     if (node.morphTargetDictionary) faces.push(node)
   })
 
@@ -247,6 +251,7 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       : null
   }
   const hands = { left: fingersOf('Left'), right: fingersOf('Right') }
+  const allFingers = [...hands.left, ...hands.right]
   const knuckles = { left: knuckleLine(scene, true), right: knuckleLine(scene, false) }
   const arms = { left: armOf(true), right: armOf(false) }
   const prop = scene.getObjectByName(`${cast}_prop`)
@@ -349,14 +354,25 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
     stare(roll, pitch, weight) {
       const up = head.parent
       if (!up || weight <= 0) return
-      const level = root
-        .getWorldQuaternion(new Quaternion())
-        .multiply(new Quaternion().setFromEuler(new Euler(pitch, 0, roll)))
-      head.quaternion.slerp(up.getWorldQuaternion(new Quaternion()).invert().multiply(level), weight)
+      root.getWorldQuaternion(qa)
+      qb.setFromEuler(euler.set(pitch, 0, roll))
+      qa.multiply(qb)
+      up.getWorldQuaternion(qc).invert().multiply(qa)
+      head.quaternion.slerp(qc, weight)
       head.updateMatrixWorld(true)
     },
     carry(on) {
       if (prop) prop.visible = on
+    },
+    setLayers(nextLayer, nextCasts) {
+      for (const item of layered) {
+        item.node.layers.set(nextLayer)
+        if (nextCasts && item.shadow) item.node.layers.enable(CASTER_LAYER)
+      }
+      if (fangs) fangs.layers.set(nextLayer)
+      for (const eye of eyes) eye.layers.set(nextLayer)
+      for (const dot of embers) dot.layers.set(nextLayer)
+      pin?.setLayer(nextLayer)
     },
     pose(phase, clock, once) {
       for (const [name, action] of actions) {
@@ -373,9 +389,9 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
         joint.node.quaternion.copy(joint.turn)
         joint.node.position.copy(joint.place)
       }
-      for (const finger of [...hands.left, ...hands.right]) finger.node.quaternion.copy(finger.turn)
+      for (const finger of allFingers) finger.node.quaternion.copy(finger.turn)
       mixer.update(0)
-      for (const finger of [...hands.left, ...hands.right]) finger.turn.copy(finger.node.quaternion)
+      for (const finger of allFingers) finger.turn.copy(finger.node.quaternion)
       for (const joint of joints.values()) {
         joint.turn.copy(joint.node.quaternion)
         joint.place.copy(joint.node.position)
@@ -383,12 +399,10 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
 
       if (warp.stretch > 0 || warp.reach > 0) {
         const s = 1 + warp.stretch
-        for (const name of ['Spine1', 'Spine2', 'Neck'] as const) lengthen(name, s)
+        for (const name of SPINE_STRETCH) lengthen(name, s)
         lengthen('Head', 1 + warp.stretch * 2.2)
-        for (const name of ['LeftForeArm', 'LeftHand', 'RightForeArm', 'RightHand'] as const)
-          lengthen(name, 1 + warp.reach)
-        for (const name of ['LeftLeg', 'LeftFoot', 'RightLeg', 'RightFoot'] as const)
-          lengthen(name, 1 + warp.stretch * 0.5)
+        for (const name of ARM_STRETCH) lengthen(name, 1 + warp.reach)
+        for (const name of LEG_STRETCH) lengthen(name, 1 + warp.stretch * 0.5)
         const hips = joints.get('Hips')
         if (hips) hips.node.position.y *= 1 + warp.stretch * 0.45
       }

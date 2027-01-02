@@ -4,18 +4,20 @@ import {
   NoColorSpace,
   RepeatWrapping,
   SRGBColorSpace,
+  Texture,
   TextureLoader,
   type AnimationClip,
   type Group,
-  type Texture,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { isPhone, lighter } from '../phone.ts'
+import { PEOPLE } from '../sim/route.ts'
 import type { Cast } from '../sim/types.ts'
 import { decodeField, readBakeInfo, type BakeInfo, type Field } from './field.ts'
 import { moveClips } from './moves.ts'
 import { CAST } from './people.ts'
+import { BITMAP_OPTIONS, turnsPictures } from './warm.ts'
 
 export interface Surface {
   color: Texture
@@ -48,12 +50,14 @@ export interface Model {
 
 interface Assets {
   hall: Place
-  lobby: Promise<Place>
   models: Map<Cast, Model>
+  loadCast(onModel: (cast: Cast) => void): Promise<void>
+  loadLobby(): Promise<Place>
 }
 
 type Track = <T>(work: Promise<T>) => Promise<T>
 
+const BAKE_FILES = 14
 const loader = new TextureLoader()
 const models = new GLTFLoader()
 
@@ -63,37 +67,56 @@ async function fetched(path: string): Promise<Response> {
   return response
 }
 
+async function decodeTexture(url: string, flip: boolean): Promise<Texture> {
+  if (!(await turnsPictures())) {
+    const map = await loader.loadAsync(url)
+    map.flipY = flip
+    return map
+  }
+  const blob = await (await fetched(url)).blob()
+  try {
+    const bitmap = await createImageBitmap(blob, {
+      ...BITMAP_OPTIONS,
+      imageOrientation: flip ? 'flipY' : 'none',
+    })
+    const map = new Texture(bitmap)
+    map.flipY = false
+    return map
+  } catch {
+    const map = await loader.loadAsync(url)
+    map.flipY = flip
+    return map
+  }
+}
+
 export async function loadAssets(
   anisotropy: number,
   progress: (share: number) => void,
   people = true,
 ): Promise<Assets> {
   const pick = isPhone() ? lighter : (path: string): string => path
-  let asked = 0
+  let total = BAKE_FILES + (people ? CAST.length * 2 : 0)
   let done = 0
-  const track: Track = (work) => {
-    asked++
-    return work.then((value) => {
-      progress(++done / asked)
+  const track: Track = (work) =>
+    work.then((value) => {
+      progress(Math.min(1, ++done / total))
       return value
     })
+  const texture = async (path: string, srgb: boolean, tiled = false, flip = true): Promise<Texture> => {
+    const map = await decodeTexture(pick(path), flip)
+    map.colorSpace = srgb ? SRGBColorSpace : NoColorSpace
+    map.anisotropy = anisotropy
+    if (tiled) map.wrapS = map.wrapT = RepeatWrapping
+    map.needsUpdate = true
+    return map
   }
-  const texture = (path: string, srgb: boolean, tiled = false, flip = true): Promise<Texture> =>
-    loader.loadAsync(pick(path)).then((map) => {
-      map.colorSpace = srgb ? SRGBColorSpace : NoColorSpace
-      map.flipY = flip
-      map.anisotropy = anisotropy
-      if (tiled) map.wrapS = map.wrapT = RepeatWrapping
-      map.needsUpdate = true
-      return map
-    })
   const panorama = async (path: string): Promise<Texture> => {
     const map: Texture = path.endsWith('.hdr') ? await new HDRLoader().loadAsync(path) : await texture(path, true)
     map.mapping = EquirectangularReflectionMapping
     return map
   }
 
-  const place = async (folder: string, follow: Track): Promise<Place> => {
+  const place = async (folder: string, follow: Track, sharedMetal?: Surface): Promise<Place> => {
     const at = (name: string): string => `${folder}/${name}`
     const surface = async (name: string): Promise<Surface> => {
       const [color, normal, arm] = await Promise.all([
@@ -118,11 +141,12 @@ export async function loadAssets(
       pair('light'),
       pair('floor'),
       surface('floor'),
-      surface('metal'),
+      sharedMetal ? Promise.resolve(sharedMetal) : surface('metal'),
     ])
     env.generateMipmaps = true
     env.minFilter = LinearMipmapLinearFilter
     env.needsUpdate = true
+    if (info.sky && follow === track) total++
     const sky = info.sky ? await follow(panorama(at(info.sky.file))) : null
     return {
       info,
@@ -145,8 +169,30 @@ export async function loadAssets(
     return [cast, { scene: gltf.scene, clips: [...gltf.animations, ...moveClips(gltf.scene)], dread }]
   }
 
-  const [hall, cast] = await Promise.all([place('bake', track), Promise.all(people ? CAST.map(model) : [])])
-  const lobby = place('lobby', (work) => work)
-  lobby.catch((error: unknown) => console.error('The lobby did not load', error))
-  return { hall, lobby, models: new Map(cast) }
+  const [hall, stalker] = await Promise.all([place('bake', track), people ? model('stalker') : Promise.resolve(null)])
+  const loaded = new Map<Cast, Model>()
+  if (stalker) loaded.set(stalker[0], stalker[1])
+
+  const loadCast = (onModel: (cast: Cast) => void): Promise<void> => {
+    if (!people) return Promise.resolve()
+    return Promise.all(
+      PEOPLE.map((who) =>
+        model(who).then(([, item]) => {
+          loaded.set(who, item)
+          onModel(who)
+        }),
+      ),
+    ).then(() => undefined)
+  }
+
+  let lobbyWork: Promise<Place> | null = null
+  const loadLobby = (): Promise<Place> => {
+    if (!lobbyWork) {
+      lobbyWork = place('lobby', (work) => work, hall.metal)
+      lobbyWork.catch((error: unknown) => console.error('The lobby did not load', error))
+    }
+    return lobbyWork
+  }
+
+  return { hall, models: loaded, loadCast, loadLobby }
 }

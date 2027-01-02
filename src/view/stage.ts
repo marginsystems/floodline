@@ -1,13 +1,25 @@
-import { Color, Group, Scene, Vector3 } from 'three'
+import {
+  BufferGeometry,
+  Color,
+  Group,
+  Material,
+  Mesh,
+  Points,
+  Scene,
+  Sprite,
+  Texture,
+  Vector3,
+  type Object3D,
+} from 'three'
 import type { Angle } from '../debug.ts'
 import { approach, hash, mix, smooth } from '../math.ts'
 import { isPhone } from '../phone.ts'
 import { straining } from '../sim/assail.ts'
 import { glide, sinceSnag, SNAG, targetFloor, travelShare, travelSpeed } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
-import type { SimEvent, World } from '../sim/types.ts'
+import type { Cast, SimEvent, World } from '../sim/types.ts'
 import { currentStop, STEP } from '../sim/world.ts'
-import { BLACKOUT_AT } from './assault.ts'
+import { BLACKOUT_AT, type Contact } from './assault.ts'
 import { createActors, type Actors } from './actors.ts'
 import { loadAssets, type Place } from './assets.ts'
 import { createCabin } from './cabin.ts'
@@ -24,11 +36,12 @@ import { snagLight, stuck } from './snag.ts'
 import { loadSprites } from './sprite.ts'
 import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
-import { forget, picturesIn, warm, type Turn } from './warm.ts'
+import { forget, picturesIn, picturesOf, warm, type Turn } from './warm.ts'
 
 export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain'
 
 interface Stage {
+  ready: Promise<void>
   hurry(): Promise<void>
   handle(event: SimEvent, world: World): void
   draw(world: World, blend: number, dt: number, paint?: boolean): void
@@ -40,6 +53,7 @@ interface Stage {
   direct(angle: Angle | null): void
   strike(): void
   feet(): number[]
+  dispose(): void
 }
 
 interface Shell {
@@ -85,11 +99,13 @@ export async function createStage(
   let mirrorOn = 1
 
   const storeys: Storey[] = []
+  const shadowLights: Light[] = [light]
   const build = (place: Place): Storey => {
     const storey = createStorey(place, surfaces, optics.mirrors, stock)
     storey.group.visible = false
     scene.add(storey.group)
     storeys.push(storey)
+    shadowLights.push(storey.finish.light)
     return storey
   }
   const enclose = (place: Place): Shell => {
@@ -133,6 +149,7 @@ export async function createStage(
   }
   let front = assemble()
   let back = assemble()
+  shadowLights.push(front.light, back.light)
   const cabin = createCabin(assets.hall, surfaces)
   scene.add(cabin.group)
   const follow = (troupe: Troupe, storey: Storey): void => {
@@ -169,6 +186,13 @@ export async function createStage(
   }
   const spot = new Vector3()
   const keyGoal = new Vector3(0, 2.6, -4)
+  const glowState = { t: 0, dt: 0, title: false, stutter: 0, hush: 0, base: 1 }
+  const allContacts: Contact[] = []
+  const syncCasters = ({ at, light: source }: Troupe): void => {
+    const dest = at.finish.light.casters.value
+    const from = source.casters.value
+    for (let i = 0; i < dest.length; i++) dest[i].copy(from[i])
+  }
   const lens = optics.lens
   lens.grain = GRAIN
 
@@ -244,8 +268,7 @@ export async function createStage(
       camera,
       (renderer) => {
         back.actors.group.visible = false
-        const others = [light, front.light, back.light, ...storeys.map((s) => s.finish.light)]
-        shadows.draw(renderer, scene, front.light, others)
+        shadows.draw(renderer, scene, front.light, shadowLights)
         back.actors.group.visible = true
       },
       (on) => {
@@ -257,40 +280,118 @@ export async function createStage(
   light.copy(here.finish.light)
   front.light.copy(here.finish.light)
   back.light.copy(here.finish.light)
-  halls[1].group.visible = true
-  halls[1].raise(0, true)
-  await front.actors.warm(CAST, () =>
-    back.actors.warm(CAST, async () => {
-      await warm([scene], null, optics.oven, atOnce)
-      paint(here)
-      if (phone) {
-        const lent = new Set(
-          [stock.concrete, stock.steel].flatMap((surface) => [surface.color, surface.normal, surface.arm]),
-        )
-        forget([...picturesIn([scene])].filter((map) => !lent.has(map)))
-      }
-    }),
-  )
-  halls[1].raise(0, false)
-  halls[1].group.visible = false
-  let hurried = false
-  const turn: Turn = () => (hurried ? atOnce() : new Promise((done) => requestAnimationFrame(() => done())))
-  const arrived = assets.lobby.then(async (place) => {
-    const storey = build(place)
-    const extra = enclose(place)
-    extra.group.visible = false
-    fit()
-    await warm([storey.group, extra.group], place.sky, optics.oven, turn)
-    if (phone) forget([...picturesIn([storey.group, extra.group]), ...(place.sky ? [place.sky] : [])])
-    shells.push(extra)
-    lobby = storey
+  const lent = new Set([stock.concrete, stock.steel].flatMap((surface) => [surface.color, surface.normal, surface.arm]))
+  await front.actors.warm(flat ? CAST : ['stalker'], async (roots) => {
+    const bootRoots = [halls[0].group, shells[0].group, cabin.group, ...roots]
+    await optics.warmBatch(scene, bootRoots)
+    if (phone) forget([...picturesIn(bootRoots)].filter((map) => !lent.has(map)))
   })
-  arrived.catch(() => undefined)
+  paint(here)
+  let hurried = false
+  let disposed = false
+  const turn: Turn = () => (hurried ? atOnce() : new Promise((done) => requestAnimationFrame(() => done())))
+  let warmQueue = Promise.resolve()
+  const enqueueResident = (who: Cast): void => {
+    warmQueue = warmQueue.then(async () => {
+      if (disposed) return
+      await turn()
+      if (disposed) return
+      await front.actors.warm(
+        [who],
+        async (roots) => {
+          if (disposed) return
+          await optics.warmBatch(roots[0], roots)
+          if (phone) forget(picturesIn(roots))
+        },
+        true,
+      )
+    })
+  }
+  const castReady: Promise<void> = flat ? Promise.resolve() : assets.loadCast(enqueueResident).then(() => warmQueue)
+  const warmStamps = async (): Promise<void> => {
+    await turn()
+    while (!disposed && cabin.glass.warmStamp()) await turn()
+  }
+  warmStamps().catch(() => undefined)
+  let lobbyWork: Promise<void> | null = null
+  const startLobby = (): Promise<void> => {
+    lobbyWork ??= assets
+      .loadLobby()
+      .then(async (place) => {
+        await castReady.catch(() => undefined)
+        if (disposed) return
+        const storey = build(place)
+        const extra = enclose(place)
+        extra.group.visible = false
+        fit()
+        await warm([storey.group, extra.group], place.sky, optics.oven, turn)
+        if (disposed) return
+        if (phone) forget([...picturesIn([storey.group, extra.group]), ...(place.sky ? [place.sky] : [])])
+        shells.push(extra)
+        lobby = storey
+      })
+      .catch(() => undefined)
+    return lobbyWork
+  }
+  castReady
+    .then(() => {
+      if (disposed) return
+      return startLobby()
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      if (!disposed) optics.dropSpeck()
+    })
 
   return {
+    ready: castReady,
     hurry() {
       hurried = true
-      return arrived
+      return Promise.all([castReady, startLobby()]).then(() => {
+        if (!disposed) optics.dropSpeck()
+      })
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      const geometries = new Set<{ dispose(): void }>()
+      const materials = new Set<Material>()
+      const textures = new Set<Texture>()
+      const collectMaterial = (mat: Material): void => {
+        if (materials.has(mat)) return
+        materials.add(mat)
+        for (const map of picturesOf(mat)) if (!map.isRenderTargetTexture) textures.add(map)
+      }
+      const collectTree = (root: Object3D): void => {
+        root.traverse((node) => {
+          if (node instanceof Mesh || node instanceof Points || node instanceof Sprite) {
+            const geometry: unknown = node.geometry
+            if (geometry instanceof BufferGeometry) geometries.add(geometry)
+            const mat: unknown = node.material
+            if (Array.isArray(mat)) {
+              for (const item of mat) if (item instanceof Material) collectMaterial(item)
+            } else if (mat instanceof Material) {
+              collectMaterial(mat)
+            }
+          }
+        })
+      }
+      collectTree(scene)
+      if (scene.background instanceof Texture) textures.add(scene.background)
+      for (const storey of storeys) {
+        collectTree(storey.place.world)
+        textures.add(storey.place.env)
+        if (storey.place.sky) textures.add(storey.place.sky)
+      }
+      for (const model of assets.models.values()) {
+        collectTree(model.scene)
+        if (model.dread) textures.add(model.dread)
+      }
+      for (const geometry of geometries) geometry.dispose()
+      for (const material of materials) material.dispose()
+      for (const texture of textures) texture.dispose()
+      shadows.dispose()
+      optics.dispose()
     },
     feet: () => front.actors.feet(),
     direct: (angle) => director.direct(angle),
@@ -436,9 +537,17 @@ export async function createStage(
         here.power = Math.min(1, here.power + dt * (phase === 'title' ? 1 : 2.2))
       stutter = Math.max(0, stutter - dt)
       hush = approach(hush, phase === 'title' ? 0.35 : 1, 2, dt)
-      const glow = { t, dt, title: phase === 'title', stutter, hush, base: out && !here.dawn ? 3 : 1 }
-      here.glow(glow)
-      below?.glow({ ...glow, stutter: 0 })
+      glowState.t = t
+      glowState.dt = dt
+      glowState.title = phase === 'title'
+      glowState.stutter = stutter
+      glowState.hush = hush
+      glowState.base = out && !here.dawn ? 3 : 1
+      here.glow(glowState)
+      if (below) {
+        glowState.stutter = 0
+        below.glow(glowState)
+      }
 
       const blackout = here.mood === 'blackout' && !out
       if (t > nextStorm) {
@@ -478,10 +587,20 @@ export async function createStage(
       const { actors } = front
       follow(front, here)
       follow(back, below ?? here)
-      const now = { world, blend, dt, camera, exit }
-      actors.place({ ...now, visitors: world.visitors, lit: Math.min(1, here.power * 1.5) * seen })
-      back.actors.place({ ...now, visitors: world.coming, lit: 0 })
-      const struck = cabin.glass.touch([...actors.contacts, ...back.actors.contacts], moving)
+      actors.place({
+        world,
+        blend,
+        dt,
+        camera,
+        exit,
+        visitors: world.visitors,
+        lit: Math.min(1, here.power * 1.5) * seen,
+      })
+      back.actors.place({ world, blend, dt, camera, exit, visitors: world.coming, lit: 0 })
+      allContacts.length = 0
+      for (const contact of actors.contacts) allContacts.push(contact)
+      for (const contact of back.actors.contacts) allContacts.push(contact)
+      const struck = cabin.glass.touch(allContacts, moving)
       if (struck) {
         director.jolt(1)
         rattle = Math.max(rattle, 1.1)
@@ -490,8 +609,8 @@ export async function createStage(
       const mouth = actors.mouth ?? back.actors.mouth
       if (mouth) cabin.glass.breathe(Math.sign(mouth.x), mouth.x, mouth.y, 0.55 + 0.35 * Math.sin(t * 5))
       cabin.glass.update(dt, cabinLevel)
-      for (const { at, light } of below ? [front, back] : [front])
-        at.finish.light.casters.value.forEach((c, i) => c.copy(light.casters.value[i]))
+      syncCasters(front)
+      if (below) syncCasters(back)
 
       const leaving = phase === 'escaped' || (phase === 'exiting' && world.clock > STEP_OUT)
       if (leaving !== outside) {

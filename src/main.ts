@@ -67,6 +67,11 @@ async function boot(): Promise<void> {
   let held = false
   let stepped = false
   let paused = false
+  let ready = false
+  let suspended = false
+  let lost = false
+  let disposed = false
+  let rafId: number | null = null
   let auto = params.has('autoplay')
   const report = createReporter(() => (auto || params.has('debug') ? undefined : window.OWA))
   const pause = (on: boolean): void => {
@@ -77,6 +82,17 @@ async function boot(): Promise<void> {
     sound.hold(on)
   }
   const running = (): boolean => !['title', 'dead', 'escaped', 'caught'].includes(world.phase)
+  const stopLoop = (): void => {
+    if (rafId === null) return
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  const suspend = (): void => {
+    suspended = true
+    stopLoop()
+    if (running() && !paused) pause(true)
+    else sound.hold(true)
+  }
 
   const emit = (events: SimEvent[]): void => {
     for (const event of events) {
@@ -93,7 +109,7 @@ async function boot(): Promise<void> {
     emit(step(world, true))
   }
   const tick = (): void => {
-    const press = button.consume() || (auto && pilot(world, 0.9))
+    const press = (ready || world.phase !== 'title') && (button.consume() || (auto && pilot(world, 0.9)))
     if (press && world.phase === 'dead' && world.clock > 1) {
       retry(world)
       emit([{ type: 'leave' }])
@@ -112,6 +128,7 @@ async function boot(): Promise<void> {
   }
 
   hud.go.addEventListener('click', () => {
+    if (!ready) return
     sound.unlock()
     button.tap()
     hud.go.blur()
@@ -123,7 +140,10 @@ async function boot(): Promise<void> {
   hud.again.addEventListener('keydown', (event) => {
     if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation()
   })
-  hud.resume.addEventListener('click', () => pause(false))
+  hud.resume.addEventListener('click', () => {
+    sound.unlock()
+    pause(false)
+  })
   for (const target of [canvas, hud.close])
     target.addEventListener('pointerdown', (event) => {
       event.preventDefault()
@@ -138,7 +158,7 @@ async function boot(): Promise<void> {
       pause(!paused)
       return
     }
-    if (paused) return
+    if (paused || (!ready && world.phase === 'title')) return
     if (button.press(event.code, event.repeat)) {
       event.preventDefault()
       sound.unlock()
@@ -146,25 +166,78 @@ async function boot(): Promise<void> {
   })
   window.addEventListener('blur', () => button.clear())
   window.addEventListener('resize', () => stage.resize())
-  if (isPhone()) canvas.addEventListener('webglcontextrestored', () => location.reload())
-  document.addEventListener('visibilitychange', () => {
-    clock.reset()
-    if (document.hidden && running() && !auto && !params.has('debug')) pause(true)
-  })
 
   let last = performance.now()
   const frame = (now: number): void => {
+    rafId = null
+    if (suspended || lost || disposed) return
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
-    requestAnimationFrame(frame)
+    rafId = requestAnimationFrame(frame)
     if (held && stepped) return
-    if (!paused) button.pad(padDown())
+    if (!paused && ready) button.pad(padDown())
     const still = held || paused
     const blend = still ? 1 : clock.advance(dt, tick)
     hud.update(world)
     sound.update(world)
     stage.draw(world, blend, still ? 0 : dt)
   }
+  const startLoop = (): void => {
+    if (rafId !== null || suspended || lost || disposed) return
+    last = performance.now()
+    clock.reset()
+    rafId = requestAnimationFrame(frame)
+  }
+  const resume = (): void => {
+    suspended = false
+    if (!paused) sound.hold(false)
+    startLoop()
+  }
+
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault()
+    lost = true
+    stopLoop()
+    if (running() && !paused) pause(true)
+    else sound.hold(true)
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (isPhone()) {
+      location.reload()
+      return
+    }
+    lost = false
+    stage.resize()
+    if (!paused && !suspended) sound.hold(false)
+    startLoop()
+  })
+  document.addEventListener('visibilitychange', () => {
+    clock.reset()
+    if (auto || params.has('debug')) return
+    if (document.hidden) suspend()
+    else if (suspended) resume()
+  })
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) suspend()
+    else {
+      disposed = true
+      stopLoop()
+      sound.close()
+      stage.dispose()
+    }
+  })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && !disposed) resume()
+  })
+
+  const castReady = stage.ready.then(() => {
+    ready = true
+    hud.ready()
+  })
+  castReady.catch((error: unknown) => {
+    console.error(error)
+    hud.fail(error instanceof Error ? error.message : String(error))
+  })
 
   if (params.has('debug'))
     window.floodline = {
@@ -206,7 +279,10 @@ async function boot(): Promise<void> {
       auto(on) {
         auto = on
       },
-      loaded: () => stage.hurry(),
+      async loaded() {
+        await stage.hurry()
+        await castReady
+      },
       skip(index, played) {
         if (played) catchUp(world, index)
         seek(world, index)
@@ -227,8 +303,7 @@ async function boot(): Promise<void> {
       },
     }
 
-  hud.ready()
-  requestAnimationFrame(frame)
+  startLoop()
 }
 
 boot().catch((error: unknown) => {

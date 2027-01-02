@@ -7,6 +7,7 @@ import {
   SRGBColorSpace,
   Vector3,
   type BufferAttribute,
+  type BufferGeometry,
   type InterleavedBufferAttribute,
   type Object3D,
 } from 'three'
@@ -16,6 +17,8 @@ const SIDE = -0.1
 const RISE = 0.04
 
 let shared: { geometry: CircleGeometry; map: CanvasTexture } | null = null
+const depths = new WeakMap<BufferGeometry, number>()
+const origin = new Vector3()
 
 function paint(): CanvasTexture {
   const canvas = document.createElement('canvas')
@@ -58,18 +61,26 @@ function chestDepth(at: BufferAttribute | InterleavedBufferAttribute, x: number,
 
 interface Pin {
   show(level: number): void
+  setLayer(layer: number): void
 }
 
 export function createPin(scene: Object3D, chest: Object3D, layer: number): Pin {
   shared ??= { geometry: new CircleGeometry(SIZE, 32), map: paint() }
   const material = new MeshBasicMaterial({ map: shared.map, side: DoubleSide })
   const mesh = new Mesh(shared.geometry, material)
-  const origin = chest.getWorldPosition(new Vector3())
+  chest.getWorldPosition(origin)
   const y = origin.y + RISE
   let z = origin.z + 0.1
   scene.traverse((node) => {
-    if (node instanceof Mesh && node.name.endsWith('_body'))
-      z = chestDepth((node as Mesh).geometry.getAttribute('position'), SIDE, y)
+    if (!(node instanceof Mesh) || !node.name.endsWith('_body')) return
+    const geometry = (node as Mesh).geometry
+    const cached = depths.get(geometry)
+    if (cached !== undefined) {
+      z = cached
+      return
+    }
+    z = chestDepth(geometry.getAttribute('position'), SIDE, y)
+    depths.set(geometry, z)
   })
   mesh.position.set(SIDE - origin.x, RISE, z - origin.z + 0.018)
   mesh.rotation.y = -0.25
@@ -80,6 +91,9 @@ export function createPin(scene: Object3D, chest: Object3D, layer: number): Pin 
     show(level) {
       mesh.visible = level > 0.01
       material.color.setScalar(0.6 * level)
+    },
+    setLayer(next) {
+      mesh.layers.set(next)
     },
   }
 }

@@ -31,34 +31,48 @@ function noise(x: number, y: number, seed: number): number {
   const j = Math.floor(y)
   const u = smooth(0, 1, x - i)
   const v = smooth(0, 1, y - j)
-  const at = (a: number, b: number): number => hash(a + b * 57, seed)
-  return mix(mix(at(i, j), at(i + 1, j), u), mix(at(i, j + 1), at(i + 1, j + 1), u), v)
-}
-
-function edgeOf(x: number, y: number): { depth: number; crease: number } {
-  let depth = -1
-  let crease = 0
-  BONES.forEach(([[ax, ay], [bx, by], near, far], i) => {
-    const dx = bx - ax
-    const dy = by - ay
-    const along = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
-    const inside = mix(near, far, along) - Math.hypot(x - ax - dx * along, y - ay - dy * along)
-    if (inside <= depth) return
-    depth = inside
-    crease = i < 4 ? Math.max(...JOINTS.map((joint) => 1 - clamp(Math.abs(along - joint) / 0.07))) : 0
-  })
-  return { depth, crease }
+  const row0 = j * 57
+  const row1 = row0 + 57
+  return mix(
+    mix(hash(i + row0, seed), hash(i + 1 + row0, seed), u),
+    mix(hash(i + row1, seed), hash(i + 1 + row1, seed), u),
+    v,
+  )
 }
 
 export function pressure(x: number, y: number, seed: number): number {
-  const { depth, crease } = edgeOf(x, y)
+  let depth = -1
+  let crease = 0
+  for (let i = 0; i < BONES.length; i++) {
+    const bone = BONES[i]
+    const ax = bone[0][0]
+    const ay = bone[0][1]
+    const dx = bone[1][0] - ax
+    const dy = bone[1][1] - ay
+    const along = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+    const inside = mix(bone[2], bone[3], along) - Math.hypot(x - ax - dx * along, y - ay - dy * along)
+    if (inside <= depth) continue
+    depth = inside
+    if (i < 4) {
+      const c0 = 1 - clamp(Math.abs(along - JOINTS[0]) / 0.07)
+      const c1 = 1 - clamp(Math.abs(along - JOINTS[1]) / 0.07)
+      crease = c0 > c1 ? c0 : c1
+    } else {
+      crease = 0
+    }
+  }
   const ragged = (noise(x * 420, y * 420, seed) - 0.5) * 0.0035
   const cover = smooth(0, 0.0022, depth + ragged)
   if (cover <= 0) return 0
   const rim = 1 - clamp(Math.abs(depth - 0.0028) / 0.003)
   const blotch = noise(x * 95, y * 95, seed + 1) * 0.65 + noise(x * 260, y * 260, seed + 2) * 0.35
   const palm = 1 - clamp(Math.hypot(x / 0.019, (y - 0.002) / 0.017))
-  const pad = Math.max(...PADS.map(([px, py]) => 1 - clamp(Math.hypot(x - px, y - py) / 0.012)))
+  let pad = -Infinity
+  for (let i = 0; i < PADS.length; i++) {
+    const p = PADS[i]
+    const value = 1 - clamp(Math.hypot(x - p[0], y - p[1]) / 0.012)
+    if (value > pad) pad = value
+  }
   const wet = 0.34 + blotch * 0.55 + rim * 0.22 + pad * 0.3 - palm * 0.75 - crease * 0.3
   const dry = smooth(0.2, 0.42, wet + (noise(x * 900, y * 900, seed + 3) - 0.5) * 0.25)
   return clamp(cover * dry * mix(0.28, 1, clamp(wet)))

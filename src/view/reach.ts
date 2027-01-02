@@ -22,6 +22,10 @@ const axis = new Vector3()
 const turn = new Quaternion()
 const parent = new Quaternion()
 const back = new Quaternion()
+const q0 = new Quaternion()
+const q1 = new Quaternion()
+const q2 = new Quaternion()
+const pole = new Vector3()
 
 function spin(node: Object3D, by: Quaternion): void {
   if (!node.parent) return
@@ -90,12 +94,17 @@ export function palmTo(
   facing: Vector3 = AHEAD,
 ): void {
   if (weight <= 0) return
-  const nodes = [arm.shoulder, arm.elbow, arm.hand]
-  const before = nodes.map((node) => node.quaternion.clone())
+  q0.copy(arm.shoulder.quaternion)
+  q1.copy(arm.elbow.quaternion)
+  q2.copy(arm.hand.quaternion)
   const side = arm.left ? 1 : -1
-  bend(arm, target, fingers.y < 0 ? new Vector3(-0.3 * side, 0, -1) : new Vector3(0.6 * side, -1, -0.25))
+  if (fingers.y < 0) pole.set(-0.3 * side, 0, -1)
+  else pole.set(0.6 * side, -1, -0.25)
+  bend(arm, target, pole)
   flatten(arm, fingers, facing)
   if (weight >= 1) return
-  nodes.forEach((node, i) => node.quaternion.copy(before[i].slerp(node.quaternion, weight)))
+  arm.shoulder.quaternion.copy(q0.slerp(arm.shoulder.quaternion, weight))
+  arm.elbow.quaternion.copy(q1.slerp(arm.elbow.quaternion, weight))
+  arm.hand.quaternion.copy(q2.slerp(arm.hand.quaternion, weight))
   arm.shoulder.updateMatrixWorld(true)
 }

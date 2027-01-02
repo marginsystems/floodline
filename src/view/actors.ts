@@ -62,7 +62,7 @@ export interface Actors {
   mouth: Vector3 | null
   place(scene: Scene): void
   footfall(visitor: Visitor, out: Vector3): Vector3
-  warm(casts: readonly Cast[], ready: () => Promise<void>): Promise<void>
+  warm(casts: readonly Cast[], ready: (roots: Group[]) => Promise<void>, hidden?: boolean): Promise<void>
   feet(): number[]
 }
 
@@ -74,6 +74,8 @@ const DOOR_FACE = 1.5
 const LURK_SIDE = 1
 const LURK_HEIGHT = { hidden: 2.5, hung: 1.44 }
 const DOWN = new Vector3(0, -1, 0)
+const SIDES = [true, false] as const
+const ZERO_WARP = stillWarp()
 
 const settingOff = (v: Visitor): number => smooth(0.2, 1, v.age)
 const standing = (v: Visitor): boolean => v.state === 'waiting' || v.state === 'unseen'
@@ -95,8 +97,8 @@ const shoulder = (v: Visitor): number => (v.running ? (v.lane > 0 ? -1 : 1) : v.
 
 export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   const group = new Group()
-  const pool = new Map<string, Rig[]>()
-  const keys = new Map<Rig, string>()
+  const pool = new Map<Cast, Rig[]>()
+  const keys = new Map<Rig, Cast>()
   const live = new Map<number, Actor>()
   const lead = new Vector3()
   const face = new Vector3()
@@ -111,23 +113,26 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   let cast = 0
   let exit = -11
 
-  const take = (cast: Cast, layer: number, casts: boolean): Rig => {
-    const key = `${cast}${layer}${casts}`
-    const spare = pool.get(key)?.pop()
+  const take = (who: Cast, layer: number, casts: boolean): Rig => {
+    const spare = pool.get(who)?.pop()
     if (spare) {
+      spare.setLayers(layer, casts)
       spare.root.visible = true
       return spare
     }
-    const rig = make(cast, layer, casts)
-    keys.set(rig, key)
+    const rig = make(who, layer, casts)
+    keys.set(rig, who)
     group.add(rig.root)
     return rig
   }
   const give = (rig: Rig | null): void => {
     if (!rig) return
     rig.root.visible = false
-    const key = keys.get(rig) ?? ''
-    pool.set(key, [...(pool.get(key) ?? []), rig])
+    const who = keys.get(rig)
+    if (!who) return
+    const list = pool.get(who)
+    if (list) list.push(rig)
+    else pool.set(who, [rig])
   }
   const enlist = (v: Visitor): Actor => {
     const split = inWater(v.tell)
@@ -312,8 +317,13 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       skin.high[2].addScaledVector(CABIN_LAMP, near * 0.5)
       skin.low[4].addScaledVector(CABIN_LAMP, near * 0.12)
     }
-    if (leaving)
-      for (const cube of [skin.low, skin.high]) cube.forEach((c, i) => c.addScaledVector(fill, i === 4 ? 1.6 : 0.6))
+    if (leaving) {
+      for (let i = 0; i < 6; i++) {
+        const gain = i === 4 ? 1.6 : 0.6
+        skin.low[i].addScaledVector(fill, gain)
+        skin.high[i].addScaledVector(fill, gain)
+      }
+    }
   }
 
   const shade = (rig: Rig, x: number, z: number, yaw: number, fade = rig.skin.extra.w): void => {
@@ -322,10 +332,12 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     slots[cast++].set(x, z, 0.4, 0.32 * fade)
     const bx = Math.sin(yaw) * 0.07
     const bz = Math.cos(yaw) * 0.07
-    for (const foot of [rig.footAt(true, left), rig.footAt(false, right)]) {
-      const up = clamp((foot.y - group.position.y - 0.02) / 0.22)
-      slots[cast++].set(foot.x - bx, foot.z - bz, 0.13 + up * 0.1, 0.75 * (1 - up * 0.85) * fade)
-    }
+    const leftFoot = rig.footAt(true, left)
+    const upLeft = clamp((leftFoot.y - group.position.y - 0.02) / 0.22)
+    slots[cast++].set(leftFoot.x - bx, leftFoot.z - bz, 0.13 + upLeft * 0.1, 0.75 * (1 - upLeft * 0.85) * fade)
+    const rightFoot = rig.footAt(false, right)
+    const upRight = clamp((rightFoot.y - group.position.y - 0.02) / 0.22)
+    slots[cast++].set(rightFoot.x - bx, rightFoot.z - bz, 0.13 + upRight * 0.1, 0.75 * (1 - upRight * 0.85) * fade)
   }
 
   const settle = (rig: Rig, x: number, y: number | null, z: number, share: number): void => {
@@ -350,7 +362,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       smooth(LANDED - 0.03, LANDED, v.since),
     )
     const t = light.time.value
-    for (const left of [true, false]) {
+    for (const left of SIDES) {
       const side = left ? 1 : -1
       target.set(
         side * Math.min(0.2, half - 0.06) + wobble(t * 9, side) * 0.02,
@@ -370,7 +382,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     const window = side * ((PANE.x0 + PANE.x1) / 2 + half)
     settle(rig, mix(window, at.x, over), stooped(over), mix(FACE_AT, at.z, over), 1)
     const out = grasping(since)
-    for (const left of [true, false]) {
+    for (const left of SIDES) {
       rig.grip(left, gripOnLeaf(left, half, face.y, t), 1)
       if (!left && out > 0) rig.grip(left, clutch(t, face.y, out), out)
     }
@@ -392,7 +404,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     }
     const sway = clamp((face.z - rig.root.position.z - 0.25) * 0.5, -0.05, 0)
     settle(rig, (side * (PANE.x0 + PANE.x1)) / 2, null, FACE_AT + sway, 1)
-    for (const left of [true, false]) {
+    for (const left of SIDES) {
       const lift = lifted(v.since, left ? actor.blows.left : actor.blows.right)
       const palm = palmOnGlass(side, left, face.y - rise, lift)
       rig.palm(left, target.set(palm.x, palm.y + rise, palm.z), 1, 0.12)
@@ -417,13 +429,12 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     }
     const { warp, skin, root } = watcher
     const { x, z } = WATCHER_AT
-    Object.assign(warp, stillWarp(), {
-      tilt: 0.28 + 0.06 * wobble(t * 0.4, 2),
-      lookYaw: 0.15 * wobble(t * 0.3, 5),
-      lookPitch: 0.12,
-      reach: 0.2,
-      eyes: 1.1 + light.flash.value * 0.5,
-    })
+    Object.assign(warp, ZERO_WARP)
+    warp.tilt = 0.28 + 0.06 * wobble(t * 0.4, 2)
+    warp.lookYaw = 0.15 * wobble(t * 0.3, 5)
+    warp.lookPitch = 0.12
+    warp.reach = 0.2
+    warp.eyes = 1.1 + light.flash.value * 0.5
     root.position.set(x, 0, z)
     root.rotation.set(0, 0.1, 0)
     skin.look.set(0.8, 0, 0, 0)
@@ -451,14 +462,13 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     }
     const { warp, skin, root } = lurker
     const x = (LURK_SIDE * (PANE.x0 + PANE.x1)) / 2
-    Object.assign(warp, stillWarp(), {
-      tilt: 0.3 * wobble(t * 3, 6),
-      twitch: 0.12 * wobble(t * 14, 3),
-      stretch: 0.05,
-      scream: 0.95 + 0.25 * wobble(t * 5, 8),
-      eyes: 1.2,
-      spark: 0.55,
-    })
+    Object.assign(warp, ZERO_WARP)
+    warp.tilt = 0.3 * wobble(t * 3, 6)
+    warp.twitch = 0.12 * wobble(t * 14, 3)
+    warp.stretch = 0.05
+    warp.scream = 0.95 + 0.25 * wobble(t * 5, 8)
+    warp.eyes = 1.2
+    warp.spark = 0.55
     skin.look.set(0, 0, 1, 0)
     skin.extra.set(2.1, 1.3, 1.2, 1)
     skin.rim.setRGB(0.2, 0.22, 0.3)
@@ -477,7 +487,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     root.position.y += height - face.y
     root.position.z += FACE_AT - face.z
     root.updateMatrixWorld(true)
-    for (const left of [true, false]) {
+    for (const left of SIDES) {
       const lift = 1 - slapping(since, left)
       const palm = palmBelow(LURK_SIDE, left, height, lift)
       lurker.palm(left, target.set(palm.x, palm.y, palm.z), 1, 0.12, DOWN)
@@ -499,11 +509,20 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       if (!first) return []
       return [...first.seen.footAt(true, left).toArray(), ...first.seen.footAt(false, right).toArray()]
     },
-    async warm(casts, ready) {
-      const rigs = casts.map((cast) => take(cast, 0, true))
-      for (const rig of rigs) rig.pose(0, 0, 0)
-      await ready()
-      for (const rig of rigs) give(rig)
+    async warm(casts, ready, hidden = false) {
+      const rigs = casts.map((who) => take(who, 0, true))
+      for (const rig of rigs) {
+        rig.pose(0, 0, 0)
+        if (hidden) group.remove(rig.root)
+      }
+      try {
+        await ready(rigs.map((rig) => rig.root))
+      } finally {
+        for (const rig of rigs) {
+          if (hidden) group.add(rig.root)
+          give(rig)
+        }
+      }
     },
     footfall(v, out) {
       const actor = live.get(v.id)
@@ -529,7 +548,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       actors.nearest = 8
       actors.lead = null
       actors.count = 0
-      actors.contacts = []
+      actors.contacts.length = 0
       actors.mouth = null
       for (const c of light.casters.value) c.w = 0
       cast = 0
@@ -583,7 +602,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
             (camera.position.y + entry.y + Math.cos(entry.roll) * chin - face.y) * k + wobble(t * 25, 2) * shake
           rig.root.position.z += (camera.position.z - gapToLens(world.clock) - face.z) * k
           rig.root.updateMatrixWorld(true)
-          for (const left of [true, false]) {
+          for (const left of SIDES) {
             const out = left ? 1 : -1
             target.copy(camera.position)
             target.x += out * (left ? 0.24 : 0.21) + wobble(t * 7, out + 3) * 0.02
@@ -620,8 +639,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           give(actor.cover)
           actor.cover = null
         }
-        for (const r of [rig, actor.cover, actor.mirrored]) {
-          if (!r) continue
+        const stepRig = (r: Rig): void => {
           const mirror = r === actor.mirrored
           drive(r, mirror && clip === 'walk' ? 'creep' : clip, actor, dt)
           r.root.position.set(x, 0, z)
@@ -630,12 +648,10 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           if (r === rig) {
             const toEye = clamp(angle(Math.atan2(camera.position.x - x, camera.position.z - z) - yaw), -0.9, 0.9)
             const gaze = watching ? toEye * 0.7 : r.warp.lookYaw
-            const ease = (from: number, to: number, rate: number): number =>
-              actor.fresh ? to : approach(from, to, rate, dt)
-            actor.gaze = ease(actor.gaze, gaze, quick)
-            actor.nod = ease(actor.nod, watching ? 0.08 : 0, 5)
-            actor.chest = ease(actor.chest, r.warp.chest, quick * 0.8)
-            actor.lean = ease(actor.lean, r.warp.lean, 5)
+            actor.gaze = actor.fresh ? gaze : approach(actor.gaze, gaze, quick, dt)
+            actor.nod = actor.fresh ? (watching ? 0.08 : 0) : approach(actor.nod, watching ? 0.08 : 0, 5, dt)
+            actor.chest = actor.fresh ? r.warp.chest : approach(actor.chest, r.warp.chest, quick * 0.8, dt)
+            actor.lean = actor.fresh ? r.warp.lean : approach(actor.lean, r.warp.lean, 5, dt)
           }
           if (!mirror) {
             r.warp.lookYaw = actor.gaze
@@ -650,6 +666,9 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
             if (v.halted) actors.mouth = rig.headAt(mouth)
           }
         }
+        stepRig(rig)
+        if (actor.cover) stepRig(actor.cover)
+        if (actor.mirrored) stepRig(actor.mirrored)
         actor.fresh = false
         shade(rig, x, z, yaw, v.tell === 'hollow' ? 1 - told : undefined)
         actors.count++

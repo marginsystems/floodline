@@ -201,6 +201,8 @@ export function createShaft(build: Build, light: Light, stock: Stock): Shaft {
     })
     const mesh = new Mesh(mergeGeometries(parts(coat.tile)), material)
     mesh.layers.set(MAIN_ONLY)
+    mesh.updateMatrix()
+    mesh.matrixAutoUpdate = false
     group.add(mesh)
     return mesh
   }
@@ -241,6 +243,8 @@ export function createShaft(build: Build, light: Light, stock: Stock): Shaft {
   dome.scale(1, 1, 0.55)
   const lamp = new Mesh(dome, glow)
   lamp.position.set(lampAt.x, lampAt.y, WALL + 0.03)
+  lamp.updateMatrix()
+  lamp.matrixAutoUpdate = false
   lamp.layers.set(MAIN_ONLY)
   group.add(lamp)
   group.visible = false

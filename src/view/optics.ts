@@ -14,16 +14,19 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
   type IUniform,
+  type Object3D,
   type Texture,
 } from 'three'
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js'
 import type { Light, Uniforms } from './light.ts'
 import { DOWN, FINISH, GRADE, SCREEN, SHAFTS, UP } from './post.ts'
-import type { Oven } from './warm.ts'
+import { picturesIn, type Oven } from './warm.ts'
 
 export const MAIN_ONLY = 1
 export const MIRROR_ONLY = 2
 export const FLOOR_ONLY = 4
+
+const GRADE_KEYS = ['exposure', 'focus', 'dread', 'fade', 'hurt', 'dawn', 'bloom', 'pull', 'rays'] as const
 
 interface Lens {
   exposure: number
@@ -73,6 +76,9 @@ interface Optics {
   ): void
   resize(camera: PerspectiveCamera): void
   report(): Report
+  warmBatch(target: Object3D, roots: readonly Object3D[]): Promise<void>
+  dropSpeck(): void
+  dispose(): void
 }
 
 interface Pass {
@@ -101,7 +107,13 @@ const flatTarget = (): WebGLRenderTarget =>
 const chain = (n: number): WebGLRenderTarget[] => Array.from({ length: n }, flatTarget)
 
 export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
-  const renderer = new WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
+  const renderer = new WebGLRenderer({
+    canvas,
+    powerPreference: 'high-performance',
+    antialias: false,
+    depth: false,
+    stencil: false,
+  })
   renderer.info.autoReset = false
   const gl = renderer.getContext()
   let supported = false
@@ -115,8 +127,8 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const reflection = new WebGLRenderTarget(1, 1, { samples, type: HalfFloatType })
   reflection.resolveDepthBuffer = false
   const target = sceneTarget(samples)
-  const blur = chain(4)
   const down = chain(5)
+  const blur = down.slice(0, 4)
   const up = chain(4)
   const shafted = flatTarget()
   const graded = flatTarget()
@@ -177,6 +189,8 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const finish = pass(FINISH, { time: light.time, grain, split })
   const quad = new Mesh(new PlaneGeometry(2, 2), finish.material)
   quad.frustumCulled = false
+  quad.updateMatrix()
+  quad.matrixAutoUpdate = false
   const screen = new Scene()
   screen.add(quad)
   const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -185,6 +199,8 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
   const size = new Vector2(1, 1)
   let calls = 0
   let triangles = 0
+  let lastW = 0
+  let lastH = 0
 
   const run = (step: Pass, from: WebGLRenderTarget, to: WebGLRenderTarget | null): void => {
     step.source.value = from.texture
@@ -194,16 +210,16 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
     renderer.render(screen, flat)
   }
   const halve = (levels: WebGLRenderTarget[], from: WebGLRenderTarget, cut: number): void => {
-    levels.forEach((level, i) => {
+    for (let i = 0; i < levels.length; i++) {
       threshold.value = i === 0 ? cut : 0
       karis.value = i === 0 ? 1 : 0
-      run(shrink, i === 0 ? from : levels[i - 1], level)
-    })
+      run(shrink, i === 0 ? from : levels[i - 1], levels[i])
+    }
   }
   const fit = (t: WebGLRenderTarget, w: number, h: number, shift: number): void =>
     t.setSize(Math.max(1, w >> shift), Math.max(1, h >> shift))
 
-  const speck = sceneTarget(samples)
+  let speck: WebGLRenderTarget | null = sceneTarget(samples)
   const booth = new PerspectiveCamera()
   booth.layers.enableAll()
   const room = new Scene()
@@ -213,18 +229,27 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
     renderer.setRenderTarget(null)
     return made
   }
+  const dropSpeck = (): void => {
+    if (!speck) return
+    speck.depthTexture?.dispose()
+    speck.dispose()
+    speck = null
+  }
   const oven: Oven = {
     async compile(root) {
+      if (!speck) return
       await offstage(() => renderer.compileAsync(root, booth, room))
     },
     upload: (map) => renderer.initTexture(map),
     touch(object) {
+      if (!speck) return
       const { visible, frustumCulled } = object
       Object.assign(object, { visible: true, frustumCulled: false })
       offstage(() => renderer.render(object, booth))
       Object.assign(object, { visible, frustumCulled })
     },
     sky(map) {
+      if (!speck) return
       room.background = map
       offstage(() => renderer.render(room, booth))
       room.background = null
@@ -271,8 +296,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       grade.clip.value.set(camera.near, camera.far)
       beyond.value = lens.beyond
       if (lens.rays > 0.01) run(shaft, down[1], shafted)
-      for (const name of ['exposure', 'focus', 'dread', 'fade', 'hurt', 'dawn', 'bloom', 'pull', 'rays'] as const)
-        grade[name].value = lens[name]
+      for (const name of GRADE_KEYS) grade[name].value = lens[name]
       run(tone, target, graded)
       let last = graded
       if (lens.smooth) {
@@ -287,12 +311,21 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       const ratio = Math.min(window.devicePixelRatio, 2)
       const w = Math.max(1, Math.round(canvas.clientWidth * ratio))
       const h = Math.max(1, Math.round(canvas.clientHeight * ratio))
+      const aspect = w / h
+      if (w === lastW && h === lastH) {
+        if (camera.aspect !== aspect) {
+          camera.aspect = aspect
+          camera.updateProjectionMatrix()
+        }
+        return
+      }
+      lastW = w
+      lastH = h
       renderer.setPixelRatio(1)
       renderer.setSize(w, h, false)
       target.setSize(w * scale, h * scale)
       reflection.setSize(w * scale, h * scale)
       size.set(w * scale, h * scale)
-      blur.forEach((t, i) => fit(t, w, h, i + 1))
       down.forEach((t, i) => fit(t, w, h, i + 1))
       up.forEach((t, i) => fit(t, w, h, i + 1))
       fit(shafted, w, h, 2)
@@ -300,13 +333,53 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
       smoothed.setSize(w, h)
       smaa.setSize(w, h)
       grade.pixel.value.set(1 / w, 1 / h)
-      camera.aspect = w / h
+      camera.aspect = aspect
       camera.updateProjectionMatrix()
     },
     report() {
       const info = gl.getExtension('WEBGL_debug_renderer_info')
       const name: unknown = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
       return { width: target.width, height: target.height, samples, calls, triangles, renderer: String(name) }
+    },
+    async warmBatch(target, roots) {
+      if (!speck) return
+      for (const map of picturesIn(roots)) renderer.initTexture(map)
+      const saved: { node: Object3D; visible: boolean; frustumCulled: boolean }[] = []
+      for (const root of roots)
+        root.traverse((node) => {
+          saved.push({ node, visible: node.visible, frustumCulled: node.frustumCulled })
+          node.visible = true
+          node.frustumCulled = false
+        })
+      try {
+        await offstage(() => renderer.compileAsync(target, booth, target instanceof Scene ? undefined : room))
+        offstage(() => renderer.render(target, booth))
+      } finally {
+        for (const item of saved) {
+          item.node.visible = item.visible
+          item.node.frustumCulled = item.frustumCulled
+        }
+      }
+    },
+    dropSpeck,
+    dispose() {
+      target.depthTexture?.dispose()
+      target.dispose()
+      reflection.dispose()
+      for (const t of down) t.dispose()
+      for (const t of up) t.dispose()
+      shafted.dispose()
+      graded.dispose()
+      smoothed.dispose()
+      smaa.dispose()
+      dropSpeck()
+      quad.geometry.dispose()
+      shrink.material.dispose()
+      grow.material.dispose()
+      tone.material.dispose()
+      shaft.material.dispose()
+      finish.material.dispose()
+      renderer.dispose()
     },
   }
   return optics

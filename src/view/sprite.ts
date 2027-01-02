@@ -229,6 +229,9 @@ export async function loadSprites(): Promise<(light: Light) => Maker> {
       grip: () => undefined,
       stare: () => undefined,
       carry: () => undefined,
+      setLayers(nextLayer) {
+        mesh.layers.set(nextLayer)
+      },
       pose(phase) {
         const weight = (name: (typeof CLIPS)[number]): number => blend.weights.get(name) ?? 0
         const moving = weight('walk') + weight('creep') + weight('run') * 1.6

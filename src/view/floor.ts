@@ -176,6 +176,8 @@ export function createFloor(
   geometry.rotateX(-Math.PI / 2)
   const mesh = new Mesh(geometry, material)
   mesh.position.set((min[0] + max[0]) / 2, 0, (near + far) / 2)
+  mesh.updateMatrix()
+  mesh.matrixAutoUpdate = false
   mesh.layers.set(FLOOR_ONLY)
   return {
     mesh,

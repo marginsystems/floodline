@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Object3D } from 'three'
 import { BONES, MOVE_RATE, PARENT } from '../src/view/bones.ts'
-import { MOVES, readMove } from '../src/view/moves.ts'
+import { moveClips, MOVES, readMove } from '../src/view/moves.ts'
 
 test('every motion at the doors has a unit turn for every bone in every frame', () => {
   for (const name of MOVES) {
@@ -35,4 +36,24 @@ test('every bone hangs on one that is written before it', () => {
     const parent = PARENT[bone]
     if (parent) assert.ok(BONES.indexOf(parent) < i, bone)
   })
+})
+
+test('readMove caches unpacked moves and moveClips shares rotation tracks across rigs', () => {
+  assert.equal(readMove('slam'), readMove('slam'))
+  const makeRig = (y: number): Object3D => {
+    const root = new Object3D()
+    const hips = new Object3D()
+    hips.name = 'Hips'
+    hips.position.set(0, y, 0)
+    root.add(hips)
+    return root
+  }
+  const first = moveClips(makeRig(0.9))
+  const second = moveClips(makeRig(1.1))
+  assert.equal(first.length, MOVES.length)
+  for (let i = 0; i < first.length; i++) {
+    assert.equal(first[i].tracks.length, BONES.length + 1)
+    for (let k = 0; k < BONES.length; k++) assert.equal(first[i].tracks[k], second[i].tracks[k])
+    assert.notEqual(first[i].tracks[BONES.length], second[i].tracks[BONES.length])
+  }
 })
