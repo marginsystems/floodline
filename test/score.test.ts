@@ -59,7 +59,7 @@ test('the rank follows rescues and retries', () => {
   assert.equal(rank(world).grade, 'A')
   world.retries = 0
   const grades = [0.75, 0.5, 0.15].map(
-    (share) => rank({ ...world, saved: world.saved.slice(0, Math.round(share * world.total)) }).grade,
+    (share) => rank({ ...world, saved: world.saved.slice(0, Math.round(share * world.savable)) }).grade,
   )
   assert.deepEqual(grades, ['B', 'C', 'D'])
 })

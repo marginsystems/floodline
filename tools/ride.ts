@@ -54,12 +54,12 @@ try {
   await kit.shot(page, 'end', 3000)
   const end = await page.evaluate(() => {
     const world = window.floodline?.world()
-    return { phase: world?.phase, saved: world?.saved.length, total: world?.total }
+    return { phase: world?.phase, saved: world?.saved.length, savable: world?.savable, total: world?.total }
   })
   console.log(JSON.stringify(end), `${seconds.toFixed(0)} s of play`)
   console.log(await page.textContent('#tally'))
   assert.equal(end.phase, 'escaped')
-  assert.equal(end.saved, end.total)
+  assert.equal(end.saved, end.savable)
   await kit.sheet()
 } finally {
   await kit.close()

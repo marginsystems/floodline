@@ -1,4 +1,4 @@
-import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, SILL_Z } from './sim/route.ts'
+import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, reachable, SILL_Z } from './sim/route.ts'
 import { streakBonus } from './sim/score.ts'
 import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
 import { step } from './sim/world.ts'
@@ -62,16 +62,26 @@ function route(world: World): Stop[] {
 
 function residents(stops: Stop[]): Rescue[] {
   return stops.flatMap((stop) =>
-    stop.visitors.flatMap((plan) =>
-      isMonster(plan) || plan.cast === 'stalker' ? [] : [{ cast: plan.cast, floor: stop.floor }],
+    reachable(stop.visitors).flatMap((plan) =>
+      plan.cast === 'stalker' ? [] : [{ cast: plan.cast, floor: stop.floor }],
     ),
+  )
+}
+
+function stranded(stops: Stop[]): Rescue[] {
+  return stops.flatMap((stop) =>
+    stop.visitors
+      .slice(reachable(stop.visitors).length)
+      .flatMap((plan) =>
+        isMonster(plan) || plan.cast === 'stalker' ? [] : [{ cast: plan.cast, floor: stop.floor, stranded: true }],
+      ),
   )
 }
 
 function tally(world: World, stops: Stop[]): void {
   world.barred = stops.reduce((sum, stop) => sum + stop.visitors.filter(isMonster).length, 0)
   const floors = stops.filter((stop) => stop.visitors.length).length
-  world.best = world.lost.length ? Math.min(world.saved.length, 6) : floors
+  world.best = world.lost.some((r) => !r.stranded) ? Math.min(world.saved.length, 6) : floors
   world.streak = world.best
   world.bonus = 0
   for (let i = 1; i <= world.best; i++) world.bonus += streakBonus(i)
@@ -96,7 +106,7 @@ export function arrange(
   const before = route(world).slice(0, index)
   if (played) {
     world.saved = residents(before)
-    world.lost = []
+    world.lost = stranded(before)
     tally(world, before)
   }
   stop.mood = mood ?? stop.mood
@@ -138,7 +148,7 @@ export function arrange(
 export function finish(world: World, saved: number): void {
   const everyone = residents(route(world))
   world.saved = everyone.slice(0, saved)
-  world.lost = everyone.slice(saved)
+  world.lost = [...everyone.slice(saved), ...stranded(route(world))]
   tally(world, route(world))
   seek(world, world.stops.length)
 }

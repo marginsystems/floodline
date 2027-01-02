@@ -37,6 +37,7 @@ export interface Stop {
 export interface Rescue {
   cast: Person
   floor: number
+  stranded?: boolean
 }
 
 export type VisitorState = 'waiting' | 'walking' | 'boarding' | 'aboard' | 'barred' | 'unseen' | 'leaving' | 'gone'
@@ -83,6 +84,7 @@ export interface World {
   best: number
   bonus: number
   total: number
+  savable: number
   killer: Visitor | null
   idle: number
   nextId: number
@@ -96,7 +98,7 @@ export type SimEvent =
   | { type: 'reveal'; visitor: Visitor }
   | { type: 'board'; visitor: Visitor }
   | { type: 'close' }
-  | { type: 'shut'; monsters: number; people: number; bonus: number }
+  | { type: 'shut'; monsters: number; people: number; stranded: number; bonus: number }
   | { type: 'pound'; visitor: Visitor }
   | { type: 'knock'; visitor: Visitor }
   | { type: 'leave' }

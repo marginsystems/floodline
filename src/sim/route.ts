@@ -18,6 +18,7 @@ interface Beat {
   mimic?: 'body' | 'water' | Tell
   wet?: boolean
   pause?: boolean
+  behind?: number
   hint?: string
 }
 
@@ -60,6 +61,21 @@ export function isMonster(plan: Plan): boolean {
 
 export function isMimic(plan: Plan): boolean {
   return isMonster(plan) && plan.tell !== 'stalker'
+}
+
+export const STRANDED = 2
+
+export function reachable(visitors: readonly Plan[]): Plan[] {
+  const cut = visitors.findIndex(isMonster)
+  return cut < 0 ? [...visitors] : visitors.slice(0, cut)
+}
+
+function splits(rooms: readonly number[], left: number): number[][] {
+  if (!rooms.length) return left === 0 ? [[]] : []
+  const [room, ...rest] = rooms
+  const out: number[][] = []
+  for (let n = 0; n <= Math.min(room, left); n++) for (const tail of splits(rest, left - n)) out.push([n, ...tail])
+  return out
 }
 
 export function inWater(tell: Tell): boolean {
@@ -134,7 +150,14 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
     const chosen = mixed.find((beat) => !beat.kind && !beat.wet)
     return mixed.map((beat) => (beat === chosen ? { ...beat, wet: true } : beat))
   }
-  const beats = [...OPENING, ...sprinkle(EARLY), ...sprinkle(LATE), FINALE]
+  const mixed = [...OPENING, ...sprinkle(EARLY), ...sprinkle(LATE), FINALE]
+  const crowds = mixed.filter((beat) => beat.mimic && beat.people)
+  const options = splits(
+    crowds.map((beat) => beat.people ?? 0),
+    STRANDED,
+  )
+  const chosen = options[Math.floor(chance() * options.length)]
+  const beats = mixed.map((beat) => (crowds.includes(beat) ? { ...beat, behind: chosen[crowds.indexOf(beat)] } : beat))
   const body = [...BODY_TELLS, ...shuffle(BODY_TELLS)]
   const water = shuffle<Tell>(['hollow', 'mirror'])
   const pick = (mimic: Beat['mimic']): Tell =>
@@ -189,7 +212,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
     let visitors: Plan[] = []
     if (kind === 'walk') {
       const tells: Tell[] = Array.from({ length: beat.people ?? 0 }, () => 'none')
-      if (beat.mimic) tells.push(pick(beat.mimic))
+      if (beat.mimic) tells.splice(tells.length - (beat.behind ?? 0), 0, pick(beat.mimic))
       tells.forEach((tell, k) => {
         const spread = beat.wet ? 0.6 : 1
         const lane = tells.length === 1 ? between(-0.2, 0.2) : side * LANES[k] * spread

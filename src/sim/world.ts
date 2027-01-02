@@ -9,6 +9,7 @@ import {
   isMimic,
   isMonster,
   LUNGE_TIME,
+  reachable,
   SILL_Z,
 } from './route.ts'
 import { boarded, streakBonus } from './score.ts'
@@ -33,6 +34,7 @@ const EVEN_STEPS = [0, 0.5]
 export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
   const stops = createRoute(seed, gaits)
   const total = stops.reduce((sum, stop) => sum + stop.visitors.filter((plan) => !isMonster(plan)).length, 0)
+  const savable = stops.reduce((sum, stop) => sum + reachable(stop.visitors).length, 0)
   return {
     tick: 0,
     seed,
@@ -53,6 +55,7 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     best: 0,
     bonus: 0,
     total,
+    savable,
     killer: null,
     idle: 0,
     nextId: 1,
@@ -252,15 +255,23 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
 }
 
 function shutOut(world: World, events: SimEvent[]): void {
-  const before = world.lost.length
+  let mistakes = 0
+  let blocked = false
   for (const visitor of world.visitors) {
+    if (isMonster(visitor)) blocked = true
     if (visitor.state !== 'walking' && visitor.state !== 'waiting') continue
     if (isMonster(visitor)) world.barred++
-    else if (visitor.cast !== 'stalker') world.lost.push({ cast: visitor.cast, floor: world.floor })
+    else if (visitor.cast !== 'stalker') {
+      if (blocked) world.lost.push({ cast: visitor.cast, floor: world.floor, stranded: true })
+      else {
+        mistakes++
+        world.lost.push({ cast: visitor.cast, floor: world.floor })
+      }
+    }
     become(visitor, visitor.state === 'waiting' ? 'unseen' : 'barred')
   }
   if (world.visitors.length) {
-    world.streak = world.lost.length > before ? 0 : world.streak + 1
+    world.streak = mistakes > 0 ? 0 : world.streak + 1
     world.best = Math.max(world.best, world.streak)
     world.bonus += streakBonus(world.streak)
   }
@@ -363,9 +374,10 @@ export function step(world: World, press: boolean): SimEvent[] {
       if (world.door <= 0) {
         const out = world.visitors.filter((visitor) => visitor.state === 'barred' || visitor.state === 'unseen')
         const monsters = out.filter(isMonster).length
+        const stranded = world.lost.filter((rescue) => rescue.stranded && rescue.floor === world.floor).length
         const bonus = world.visitors.length ? streakBonus(world.streak) : 0
         enter(world, 'shut')
-        events.push({ type: 'shut', monsters, people: out.length - monsters, bonus })
+        events.push({ type: 'shut', monsters, people: out.length - monsters - stranded, stranded, bonus })
       }
       break
     case 'shut': {

@@ -12,7 +12,7 @@ Chance comes from the seed handed to `createWorld`. The same seed and the same p
 
 A ride has 14 stops and 14 residents. It starts on floor 15 and every stop is exactly one floor lower, down to floor 2. The last ride ends on the ground floor, shown as G. The first three stops are fixed so that a new player meets a resident, a mimic with glowing eyes, and then two harmless residents on a floor with a puddle. The first mimic is an unhurried walker and a hint names its sign once it is 6.5 m away. The last stop is always a chase. The rest are shuffled in two halves. Residents are drawn from a shuffled bag, so all eight appear before one repeats.
 
-Each floor sends one to three different visitors in a line, 2.6 to 3 s apart. The gap is the same whoever follows, so it gives nothing away. Shutting the doors ends the floor for everyone still outside, so a mimic in a group always comes last and every resident can be saved.
+Each floor sends one to three different visitors in a line, 2.6 to 3 s apart. The gap is the same whoever follows, so it gives nothing away. A mimic can stand anywhere in the line, so the place in line gives nothing away. Shutting the doors ends the floor for everyone still outside, and residents behind a mimic are stranded. Three groups on a ride hold a mimic. Their places are drawn together so that exactly two residents are stranded on every ride, which keeps 12 of the 14 in reach and scores comparable between rides.
 
 Each character walks at the speed its clip was captured at on the first floor, rising to 1.1 times that on the last. The starting point is chosen so the walk takes 6.4 s early on, 5.6 s later and 7.5 s on the floor that teaches a sign, but never farther than 11 m. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
 
@@ -65,9 +65,9 @@ A retry replays the floor where the player died and takes back anyone who boarde
 
 ## Score
 
-A resident is worth 100 points and a monster kept out 50. Each floor cleared without leaving anyone behind lengthens a streak. From the second floor in a row it pays 10 points more per floor, up to 40, which adds 460 over a clean ride. Leaving someone behind or a retry ends it, and points already earned stay.
+A resident is worth 100 points and a monster kept out 50. Each floor cleared without leaving behind anyone in reach lengthens a streak. From the second floor in a row it pays 10 points more per floor, up to 40, which adds 460 over a clean ride. Leaving behind someone in reach or a retry ends it, and points already earned stay. Stranded residents appear among those left behind but cost neither the streak nor the 500 points for a full rescue.
 
-The rank on the end screen is the share of residents saved, less one resident for each retry: S for everyone without a retry, A from 85%, B from 65%, C from 40%, D for anyone at all and E for nobody.
+The rank on the end screen is the share saved of the residents in reach, less one resident for each retry: S for all of them without a retry, A from 85%, B from 65%, C from 40%, D for anyone at all and E for nobody.
 
 ## Lines
 

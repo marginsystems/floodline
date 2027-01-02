@@ -56,7 +56,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 - One button. The camera stays in the cabin and moves only slowly, apart from short shakes.
 - Each stop is exactly one floor below the last, and the ride ends on the ground floor.
 - The ride between two floors is always seen happening: through the door windows the floor just left slides up and the next one rises from below. The lobby does the same when it has loaded in time. The elevator never changes floors behind a cut or a fade. `test/descent.test.ts` checks the motion and the size of the windows.
-- The same seed and the same presses give the same run. Every route can be won with everyone aboard, and every mimic shows its one small sign for more than 4 s and transforms less than 0.4 s before it gets in. Nothing else may give a mimic away early. `test/world.test.ts` checks the timing.
+- The same seed and the same presses give the same run. A mimic can stand anywhere in a group, and residents behind it cannot be saved. Every route can be won with everyone aboard who walks ahead of any mimic, and every mimic shows its one small sign for more than 4 s and transforms less than 0.4 s before it gets in. Nothing else may give a mimic away early. `test/world.test.ts` checks the timing.
 - Only some floors have a puddle, and it lies across the walking lane. Reflection signs appear only there and at most twice a ride. `test/field.test.ts` and `test/world.test.ts` check it.
 - Characters move at the speed their clips were captured at, within about 25 percent. Playback follows distance travelled.
 - The light in `public/bake` and `public/lobby` matches `tools/bake`. After changing geometry or lights there, rebake.

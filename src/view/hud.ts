@@ -148,9 +148,9 @@ function badge(world: World): HTMLElement[] {
 
 function verdict(world: World): string {
   const n = world.saved.length
-  if (n === world.total) return 'Every resident walked out into the morning. Nothing followed.'
   if (n === 0) return 'You rode down alone. The building is quiet now.'
-  if (n >= world.total * 0.7) return 'Most of them made it to the street. You will remember the ones who did not.'
+  if (n >= world.savable) return 'You saved everyone you could reach. The others were trapped behind the things.'
+  if (n >= world.savable * 0.7) return 'Most of them made it to the street. You will remember the ones who did not.'
   return 'A few walked out with you. The rest are still upstairs.'
 }
 
@@ -282,7 +282,7 @@ export function createHud(): Hud {
       if (!rung) return
       let kind = 'rung'
       if (i < passed) {
-        if (world.lost.some((r) => r.floor === stop.floor)) kind += ' lost'
+        if (world.lost.some((r) => r.floor === stop.floor && !r.stranded)) kind += ' lost'
         else if (world.saved.some((r) => r.floor === stop.floor)) kind += ' saved'
         else kind += stop.visitors.some(isMonster) ? ' kept' : ' past'
       }
@@ -357,6 +357,8 @@ export function createHud(): Hud {
             awards.add(award(event.monsters * BARRED_POINTS, 'Kept out'), clock(world), AWARD_TIME)
           if (event.bonus > 0) awards.add(award(event.bonus, `${world.streak} in a row`), clock(world), AWARD_TIME)
           if (event.people > 0) say(event.people > 1 ? 'You left them behind.' : 'You left someone behind.', 2.2, true)
+          else if (event.stranded > 0)
+            say(event.stranded > 1 ? 'No way to reach the ones behind it.' : 'No way to reach the one behind it.', 2.6)
           break
         case 'caught':
           hush()
@@ -371,7 +373,7 @@ export function createHud(): Hud {
           break
         case 'escaped': {
           const n = world.saved.length
-          const heading = n === world.total ? 'Everyone got out' : n === 0 ? 'Nobody got out' : `${n} got out`
+          const heading = n === 0 ? 'Nobody got out' : `${n} got out`
           open(['Ground floor, morning', heading, verdict(world), 'Ride again'], world, false)
           break
         }

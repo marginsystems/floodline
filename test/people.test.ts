@@ -71,7 +71,7 @@ test('rides with the measured gaits can be won', () => {
     for (let i = 0; i < 60 * 600 && world.phase !== 'escaped' && world.phase !== 'dead'; i++)
       step(world, pilot(world, 0.9))
     assert.equal(world.phase, 'escaped', `seed ${seed}`)
-    assert.equal(world.saved.length, world.total)
+    assert.equal(world.saved.length, world.savable)
   }
 })
 

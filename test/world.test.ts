@@ -11,7 +11,9 @@ import {
   inWater,
   isMimic,
   isMonster,
+  reachable,
   SILL_Z,
+  STRANDED,
   TELLS,
 } from '../src/sim/route.ts'
 import type { Gaits, SimEvent, World } from '../src/sim/types.ts'
@@ -50,13 +52,14 @@ test('the elevator goes down exactly one floor at a time to the ground', () => {
   assert.equal(world.floor, GROUND_FLOOR)
 })
 
-test('every route can be won with everyone aboard, whatever the gaits', () => {
+test('every route can be won with everyone in reach aboard, whatever the gaits', () => {
   for (const gaits of [evenGaits(), uneven()])
     for (let seed = 1; seed <= 15; seed++) {
       const world = createWorld(seed, gaits)
       play(world, careful)
       assert.equal(world.phase, 'escaped', `seed ${seed} ended ${world.phase} at stop ${world.index}`)
-      assert.equal(world.saved.length, world.total)
+      assert.equal(world.saved.length, world.savable)
+      assert.ok(world.lost.every((rescue) => rescue.stranded))
     }
 })
 
@@ -72,9 +75,8 @@ test('every mimic gives several seconds to spot its sign before it transforms', 
         )
       for (const plan of mimics) assert.ok(exposure(plan) > 4, `${plan.cast} shows for ${exposure(plan)} s`)
       for (const { visitors } of stops) {
-        const last = visitors[visitors.length - 1]
-        if (visitors.length > 1 && isMimic(last))
-          assert.ok(last.delay + exposure(last) - arrival(visitors[visitors.length - 2]) > 2)
+        const at = visitors.findIndex(isMimic)
+        if (at > 0) assert.ok(visitors[at].delay + exposure(visitors[at]) - arrival(visitors[at - 1]) > 2)
       }
     }
 })
@@ -137,17 +139,72 @@ test('only some floors have a puddle, and few mimics hide in one', () => {
   }
 })
 
-test('each floor sends one to three visitors, with any mimic last', () => {
+test('each floor sends one to three visitors, and a mimic can stand anywhere among them', () => {
   const sizes = new Set<number>()
-  for (let seed = 1; seed <= 20; seed++)
+  const places = new Set<string>()
+  for (let seed = 1; seed <= 40; seed++) {
+    let stranded = 0
     for (const { visitors } of createRoute(seed, uneven())) {
-      if (visitors.some((plan) => plan.tell === 'stalker')) continue
+      if (visitors.some((plan) => plan.tell === 'stalker')) {
+        assert.ok(visitors.slice(reachable(visitors).length).every(isMonster))
+        continue
+      }
       sizes.add(visitors.length)
       assert.ok(visitors.length >= 1 && visitors.length <= 3)
       assert.equal(new Set(visitors.map((plan) => plan.cast)).size, visitors.length)
-      visitors.slice(0, -1).forEach((plan) => assert.ok(!isMonster(plan) && plan.pause === 0))
+      visitors.slice(0, -1).forEach((plan) => assert.equal(plan.pause, 0))
+      const at = visitors.findIndex(isMimic)
+      assert.ok(visitors.filter(isMimic).length <= 1)
+      if (at >= 0 && visitors.length > 1) {
+        places.add(`${at}/${visitors.length}`)
+        stranded += visitors.length - 1 - at
+      }
     }
+    assert.equal(stranded, STRANDED)
+  }
   assert.deepEqual([...sizes].sort(), [1, 2, 3])
+  assert.deepEqual([...places].sort(), ['0/2', '0/3', '1/2', '1/3', '2/3'])
+})
+
+function trapped(world: World, ahead: number): void {
+  const index = world.stops.findIndex(
+    (stop) =>
+      stop.visitors.some(isMimic) && stop.visitors.findIndex(isMimic) === ahead && ahead < stop.visitors.length - 1,
+  )
+  assert.ok(index >= 0)
+  world.index = index
+  world.phase = 'travel'
+  world.clock = 0
+  until(world, (now) => now.phase === 'open')
+}
+
+function seeded(ahead: number): World {
+  for (let seed = 1; ; seed++) {
+    const world = createWorld(seed)
+    if (world.stops.some((s) => s.visitors.findIndex(isMimic) === ahead && ahead < s.visitors.length - 1)) return world
+  }
+}
+
+test('residents behind a mimic cannot be saved, and that costs no streak', () => {
+  const world = seeded(0)
+  trapped(world, 0)
+  const behind = world.visitors.length - 1
+  const events = until(world, (now) => now.phase === 'shut')
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 1, people: 0, stranded: behind, bonus: 0 })
+  assert.equal(world.saved.length, 0)
+  assert.equal(world.lost.length, behind)
+  assert.ok(world.lost.every((rescue) => rescue.stranded))
+  assert.equal(world.streak, 1)
+})
+
+test('shutting out a resident ahead of a mimic is still a mistake', () => {
+  const world = seeded(1)
+  trapped(world, 1)
+  world.streak = 3
+  step(world, true)
+  const events = until(world, (now) => now.phase === 'shut')
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 1, people: 1, stranded: 1, bonus: 0 })
+  assert.equal(world.streak, 0)
 })
 
 test('whoever follows arrives after the one in front', () => {
@@ -200,7 +257,7 @@ test('a retry replays the same floor and keeps earlier survivors', () => {
   assert.ok(index > 0)
   assert.ok(kept > 0)
   assert.equal(world.phase, 'escaped')
-  assert.equal(world.saved.length, world.total)
+  assert.equal(world.saved.length, world.savable)
 })
 
 test('a full rescue scores the most and retries cost points', () => {
@@ -208,7 +265,7 @@ test('a full rescue scores the most and retries cost points', () => {
   assert.equal(score(clean), 0)
   play(clean, careful)
   assert.ok(clean.bonus > 0)
-  assert.equal(score(clean), clean.total * 100 + clean.barred * 50 + clean.bonus + 1000)
+  assert.equal(score(clean), clean.savable * 100 + clean.barred * 50 + clean.bonus + 1000)
   const empty = createWorld(4)
   play(empty, (now) => now.phase === 'open')
   assert.ok(score(empty) < score(clean))
@@ -285,7 +342,7 @@ test('a press while the doors open shuts them from where they are', () => {
   step(world, false)
   assert.ok(world.door < half && world.door > half - 0.1)
   const events = until(world, (now) => now.phase === 'shut')
-  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, stranded: 0, bonus: 0 })
   assert.equal(world.lost.length, 1)
 })
 
@@ -294,7 +351,7 @@ test('someone shut out before appearing is still reported', () => {
   until(world, (now) => now.phase === 'opening')
   step(world, true)
   const events = until(world, (now) => now.phase === 'shut')
-  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, bonus: 0 })
+  assert.deepEqual(events.at(-1), { type: 'shut', monsters: 0, people: 1, stranded: 0, bonus: 0 })
 })
 
 test('only residents with a clear chest wear the pin', () => {

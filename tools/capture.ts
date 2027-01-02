@@ -131,6 +131,21 @@ try {
       for (let i = 0; i < 300 && (hook.world().visitors[0]?.z ?? -9) < -2; i++) hook.advance(0.05)
     })
     await shot(page, 'group', 700)
+    await page.evaluate(() => {
+      const hook = window.floodline
+      if (!hook) return
+      const world = hook.world()
+      hook.skip(
+        world.stops.findIndex(
+          ({ visitors }) => visitors.length > 1 && visitors[0].tell !== 'none' && visitors[0].tell !== 'stalker',
+        ),
+      )
+      for (let i = 0; i < 300 && (world.visitors[0]?.z ?? -9) < -3; i++) hook.advance(0.05)
+    })
+    await shot(page, 'mimic-first', 700)
+    await page.evaluate(() => window.floodline?.press())
+    await until(page, 'shut', 0.6)
+    await shot(page, 'stranded', 900)
     await stage(page, { tell: 'stalker', z: -9.5, stop: FIRST_FLOOR - GROUND_FLOOR - 1 })
     await page.evaluate(() => {
       const hook = window.floodline

@@ -31,13 +31,13 @@ export function boarded(world: World): number {
 export function score(world: World): number {
   const out = world.phase === 'escaped' || world.phase === 'exiting'
   const aboard = world.killer ? world.saved.length - boarded(world) : world.saved.length
-  const bonus = out ? 500 + (world.saved.length === world.total ? 500 : 0) : 0
+  const bonus = out ? 500 + (world.saved.length >= world.savable ? 500 : 0) : 0
   const earned = aboard * RESCUE_POINTS + world.barred * BARRED_POINTS + world.bonus
   return Math.max(0, earned + bonus - world.retries * RETRY_COST)
 }
 
 export function rank(world: World): Rank {
-  if (!world.saved.length || !world.total) return NOBODY
-  const share = Math.max(0.01, (world.saved.length - world.retries) / world.total)
+  if (!world.saved.length || !world.savable) return NOBODY
+  const share = Math.max(0.01, (world.saved.length - world.retries) / world.savable)
   return RANKS.find((entry) => share >= entry.from) ?? NOBODY
 }
