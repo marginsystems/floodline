@@ -38,6 +38,7 @@ const cue = (page: Page, c: Cue): Promise<void> =>
     if (c.do === 'skip') hook.skip(c.stop, true)
     if (c.do === 'finish') hook.finish(c.saved)
     if (c.do === 'wait') hook.advance(c.seconds)
+    if (c.do === 'reach') hook.advance(c.clock - hook.world().clock)
     if (c.do === 'until') {
       const reached = (): boolean => {
         const world = hook.world()
@@ -50,6 +51,7 @@ const cue = (page: Page, c: Cue): Promise<void> =>
     }
     if (c.do === 'press') hook.press()
     if (c.do === 'strike') hook.strike()
+    if (c.do === 'snag') hook.world().snag = hook.world().index
     if (c.do === 'auto') hook.auto(c.on)
   }, c)
 

@@ -1,5 +1,5 @@
 import type { Angle, Staging } from '../src/debug.ts'
-import { TRAVEL_TIME } from '../src/sim/descent.ts'
+import { SNAG, SNAG_AT, TRAVEL_TIME } from '../src/sim/descent.ts'
 import type { Cast } from '../src/sim/types.ts'
 
 export type Moment = 'caught' | 'changed' | 'halted' | 'travel'
@@ -9,10 +9,12 @@ export type Cue =
   | { do: 'skip'; stop: number }
   | { do: 'finish'; saved: number }
   | { do: 'wait'; seconds: number }
+  | { do: 'reach'; clock: number }
   | { do: 'until'; moment: Moment }
   | { do: 'listen' }
   | { do: 'press' }
   | { do: 'strike' }
+  | { do: 'snag' }
   | { do: 'auto'; on: boolean }
 
 interface Words {
@@ -42,6 +44,7 @@ const beats = (count: number): number => count * BEAT
 const stage = (staging: Staging): Cue => ({ do: 'stage', staging: { mood: 'calm', played: true, ...staging } })
 const skip = (stop: number): Cue => ({ do: 'skip', stop })
 const wait = (seconds: number): Cue => ({ do: 'wait', seconds })
+const reach = (clock: number): Cue => ({ do: 'reach', clock })
 const until = (moment: Moment): Cue => ({ do: 'until', moment })
 const press = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'press' } })
 const strike = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'strike' } })
@@ -130,19 +133,6 @@ export const SHOTS: readonly Shot[] = [
     0,
   ),
   {
-    name: 'pounding',
-    seconds: beats(2),
-    hit: true,
-    bare: true,
-    setup: [
-      stage({ tell: 'pin', cast: 'guard', start: -7, z: -2.6, stop: 7, lane: -0.1, mood: 'cold' }),
-      { do: 'press' },
-      { do: 'listen' },
-      until('halted'),
-    ],
-    angle: { from: [-0.08, 1.05, 0.85], to: [-0.12, 1.1, 0.66], look: [-0.3, 1.5, -0.2], fov: 50 },
-  },
-  {
     name: 'chase',
     seconds: beats(2),
     hit: true,
@@ -151,10 +141,19 @@ export const SHOTS: readonly Shot[] = [
     angle: { from: [0.8, 0.45, -1.9], to: [0.75, 0.5, -1.5], look: [-0.05, 1.05, -6], fov: 52 },
   },
   {
-    name: 'turn',
+    name: 'stuck',
     seconds: beats(2),
-    setup: [stage({ tell: 'pin', cast: 'clerk', start: -7, z: -2, stop: 9 })],
-    cues: [press(0.5)],
+    hit: true,
+    setup: [skip(5), { do: 'snag' }, reach(SNAG_AT - 0.03), { do: 'listen' }],
+    caption: { text: 'Sometimes it gets stuck.', at: [0.2, 1.05] },
+  },
+  {
+    name: 'drop',
+    seconds: beats(2),
+    hit: true,
+    bare: true,
+    setup: [skip(5), { do: 'snag' }, reach(SNAG_AT + SNAG.drop - 0.03), { do: 'listen' }],
+    angle: { from: [0.25, 1.3, 1.05], to: [0.3, 1.27, 0.76], look: [0.31, 1.25, -0.2], fov: 44 },
   },
   face('lady', 8),
   glass('lady-glass', { tell: 'eyes', cast: 'lady', start: -7, z: -2.6, stop: 8 }, 1.5, 0.5, 0.2),
