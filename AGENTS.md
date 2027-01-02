@@ -29,6 +29,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `src/sim` | the rules in fixed steps, 60 a second. `route.ts` plans the floors, `world.ts` runs them, `descent.ts` times the ride between them, `pilot.ts` plays by itself, `score.ts` counts points and ranks. No Three.js, no DOM, no clock, no `Math.random` |
 | `src/view` | scene, light, water, characters and the overlay. It reads the simulation and never changes it |
 | `src/view/stage.ts`, `camera.ts`, `moods.ts` | what happens on screen for each event, the camera and the look of each floor |
+| `src/view/decor.ts` | wallpaper, paint, door colours and the two blood trails, chosen by the stop's index |
 | `src/view/storey.ts`, `levels.ts`, `shaft.ts` | the floors that slide past during the ride and the wall between them |
 | `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
 | `src/view/assault.ts`, `reach.ts`, `glass.ts`, `handprint.ts` | monsters at the shut doors: where the hands land, how the arms get there, blood and cracks on the windows |

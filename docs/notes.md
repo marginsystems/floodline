@@ -129,6 +129,12 @@ The lobby loads in the background after the game starts and rises into view like
 
 The notice waits at 1 percent opacity behind the title card instead of at zero. Chrome draws nothing that is fully transparent, and drawing this tilted panel with its small gradients for the first time holds the graphics card for about half a second. That used to happen right after the start button.
 
+## Floors
+
+All 14 stops share one baked corridor. `decor.ts` gives each its own wallpaper, panel paint and door colour in the shader of the baked walls, chosen by the stop's index, so the bake, the textures and the number of shaders stay the same. The prints are drawn from the wall's own position and blurred to the size of a pixel, so they do not flicker far down the hall. Torn patches show the plaster texture underneath. The last stop, the title and the lobby stay bare.
+
+Two stops carry a dried trail of blood, index 5 and 9. It is scenery and no sign: dark, matt and only on a wall. The colours are dull on purpose. Brighter ones drew the eye away from the people, and the red eyes and the pin have to win on every floor.
+
 ## Shimmer
 
 What caused crawling edges in the first version and what replaced it:

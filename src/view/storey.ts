@@ -106,11 +106,13 @@ export function createStorey(place: Place, surfaces: Surfaces, mirrors: Mirrors,
         storey.power = 1
       } else if (stop) {
         dress(stop.mood)
+        finish.decor.settle(index, stops)
         floor.shift.value = index * 3.7
         pour(stop.puddle ? puddleFor(index) : [])
         finish.damp.value = (stop.puddle ? 0.5 : 0.2) + (index / stops) * 0.3
       } else {
         dress('calm')
+        finish.decor.strip()
         floor.shift.value = 0
         pour(TITLE_POOLS)
         finish.damp.value = 0.6

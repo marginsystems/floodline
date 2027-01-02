@@ -15,6 +15,7 @@ import {
 } from 'three'
 import { mix, smooth } from '../math.ts'
 import type { Place, Surface } from './assets.ts'
+import { createDecor, DECOR, kindOf, type Decor } from './decor.ts'
 import { emptyCube, sampleField, type Vec3 } from './field.ts'
 import { partOf, type Part } from './levels.ts'
 import { COMMON, createLight, slot, withLight, type Light } from './light.ts'
@@ -23,6 +24,7 @@ import { SHADING, VERTEX } from './shading.ts'
 const BAKED = `
 ${COMMON}
 ${SHADING}
+${DECOR}
 varying vec3 vWorld, vNormal;
 varying vec2 vUv, vUv1;
 uniform sampler2D colorMap, normalMap, armMap, lightBase, lightHall;
@@ -39,7 +41,7 @@ void main(){
   vec3 n = perturb(g, vWorld, vUv, t, -1.);
   float rough = arm.g * factors.x, metal = arm.b * factors.y;
   if (vWorld.z < -.1) {
-    albedo *= wallTint;
+    albedo = decorate(albedo * wallTint, vWorld, rough);
     vec2 w = vec2(vWorld.z + vWorld.x, vWorld.y);
     float footprint = length(fwidth(w));
     float streak = fbm(vec2(w.x * 4., w.y * .35));
@@ -136,6 +138,7 @@ export interface Finish {
   light: Light
   wallTint: Color
   damp: { value: number }
+  decor: Decor
   probe: Probe
   use(place: Place): void
 }
@@ -268,7 +271,7 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
         )
       }
     }
-    return { light: own, wallTint: new Color(1, 1, 1), damp: { value: 0.6 }, probe, use }
+    return { light: own, wallTint: new Color(1, 1, 1), damp: { value: 0.6 }, decor: createDecor(), probe, use }
   }
 
   const material = (place: Place, source: MeshStandardMaterial, on: Finish): ShaderMaterial => {
@@ -302,6 +305,8 @@ export function createSurfaces(first: Place, light: Light, anisotropy: number): 
         wallTint: { value: on.wallTint },
         damp: on.damp,
         bakedOn,
+        kind: { value: place.sky ? 0 : kindOf(source.name) },
+        ...on.decor.uniforms,
       }),
     })
   }
