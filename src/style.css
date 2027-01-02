@@ -76,6 +76,15 @@ button:disabled {
   opacity: 1;
   transform: none;
 }
+.caught #hud,
+.caught #notice,
+.caught #awards,
+.caught #descent,
+.caught #voice,
+.caught #hint {
+  opacity: 0 !important;
+  transition: opacity 0.12s;
+}
 .leaving #hud,
 .leaving #notice,
 .leaving #awards,

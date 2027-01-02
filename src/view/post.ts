@@ -73,7 +73,7 @@ void main(){
   if (shock > 0.) q.x += shock * .01 * sin(q.y * 40. + time * 30.) * step(.8, hash(vec2(floor(q.y * 30.), floor(time * 12.))));
   vec3 c = texture2D(frame, q).rgb;
   float d = dist(q);
-  float blur = circle(d) + shock * 3.;
+  float blur = circle(d) + shock * 3. * smoothstep(.7, 1.6, d);
   if (blur > .05) {
     vec3 sum = c; float total = 1.;
     for (int i = 0; i < 12; i++) {
@@ -91,12 +91,12 @@ void main(){
   c = mix(vec3(l), c, .86 - dread * .25 + dawn * .15);
   c *= mix(vec3(.9, .99, 1.1), vec3(1.06, 1., .93), clamp(smoothstep(.03, .5, l) + dawn * .4, 0., 1.));
   c = mix(c, c * c * (3. - 2. * c), .35);
-  c = mix(c, vec3(l * 1.3, l * .3, l * .25), hurt * .45);
+  c = mix(c, vec3(l * 1.25, l * .5, l * .42), hurt * .3);
   vec2 p = (vUv - centre) * vec2(pixel.y / pixel.x, 1.) * .75;
   float r = length(p);
   float edge = smoothstep(.28, 1.05 - dread * .15, r);
   c *= 1. - edge * min(.92, pull + dread * .2);
-  c += vec3(.2, 0., 0.) * edge * hurt;
+  c += vec3(.006, 0., 0.) * edge * hurt;
   c = pow(max(c * fade, 0.), vec3(1. / 2.2));
   gl_FragColor = vec4(c, 1.);
 }`

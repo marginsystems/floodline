@@ -376,6 +376,7 @@ export function createHud(): Hud {
       document.body.classList.toggle('playing', playing)
       document.body.classList.toggle('ready', world.phase === 'open')
       document.body.classList.toggle('opening', world.phase === 'opening')
+      document.body.classList.toggle('caught', world.phase === 'caught')
       if (pending && world.visitors.some((v) => isMimic(v) && v.state === 'walking' && v.age > 1 && v.z > -6.5)) {
         say(world, pending, 4.5, true)
         pending = ''

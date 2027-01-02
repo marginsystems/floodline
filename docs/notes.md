@@ -95,6 +95,20 @@ On the title screen the stalker waits 8 m down the corridor against the window, 
 
 `?sprites` swaps in the flat cast of the first version for comparison.
 
+## At the glass
+
+A monster shut out walks up with its palms raised and slams them on the window at the hits of its knock clip, the same times the sound follows. `assault.ts` decides where the hands go and when they lift, and `reach.ts` bends the arm there with a two-bone solve after the clip has posed the body, so every body reaches the same window. The body is moved so that the face stands 0.19 m behind the glass.
+
+Each slam leaves a print in a canvas per window. Red is blood, green is a crack. Three prints are drawn once while the game loads, because one takes several milliseconds. Drips are drawn 24 times a second. While the floor slides up the hands are still pressed on, so they smear. Older prints fade on purpose: a little with each new slam, and by more than half when the next visitor starts on the same window. Otherwise up to nine monsters in a run would cover the glass, and the player could no longer see who stands behind it. A faint stain stays until the next run.
+
+The pane must not write depth. It did until version 1.8.1, and the eyes, which are sprites drawn later, never showed through a shut door.
+
+Light from the cabin reaches a monster only after it was shut out. Nothing here may show on a mimic before that.
+
+## Caught
+
+The lights cut out for 0.1 s with only the eyes left, then the face and both hands come at the camera, which rolls and steps back. From 0.92 s the face closes in until the mouth covers the lens, at 1.25 s the picture goes black, and the card comes at 1.7 s. The overlay fades out at once. The lights change at most 9 times a second between half and full. Keep it from flashing harder or faster.
+
 ## Camera
 
 The camera rests at (0.16, 1.32, 1.5) with a 55 degree view, a little closer than the bake preview so that faces read. From the third floor on, each floor shifts it a little sideways and in height, so the corridor shows parallax. It glides forward as the doors open and then holds still, because endless slow drift makes fine edges crawl. When a mimic shows itself it pushes in and widens slightly, which deepens the corridor behind the figure. The title and the tally use off-centre views from the doorway, and on the ground floor, 0.3 s after the doors are fully open, it cuts to a view from inside the lobby. Between floors it lifts and sinks by about 2 cm with the acceleration. All movement is eased and comes to a full stop. Shakes use smooth noise and end completely.

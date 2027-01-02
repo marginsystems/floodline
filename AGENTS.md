@@ -31,6 +31,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `src/view/stage.ts`, `camera.ts`, `moods.ts` | what happens on screen for each event, the camera and the look of each floor |
 | `src/view/storey.ts`, `levels.ts`, `shaft.ts` | the floors that slide past during the ride and the wall between them |
 | `src/view/actors.ts`, `rig.ts`, `skin.ts`, `blend.ts` | the characters: tells, skeleton, shading and clip blending |
+| `src/view/assault.ts`, `reach.ts`, `glass.ts`, `handprint.ts` | monsters at the shut doors: where the hands land, how the arms get there, blood and cracks on the windows |
 | `src/view/optics.ts`, `post.ts`, `shadows.ts` | render targets, anti-aliasing, grade and live shadows |
 | `src/view/warm.ts` | hands pictures, shaders and geometry to the graphics card before they are first seen |
 | `src/view/hud.ts`, `caption.ts`, `lines.ts`, `signs.ts` | the overlay, its messages, what visitors say and the signs on the notice |

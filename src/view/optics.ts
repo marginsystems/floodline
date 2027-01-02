@@ -280,7 +280,7 @@ export function createOptics(canvas: HTMLCanvasElement, light: Light): Optics {
         last = smoothed
       }
       grain.value = lens.grain * (1 + lens.dread) * lens.fade
-      split.value = Math.max(0, lens.dread - 0.7) * 0.03 + lens.hurt * 0.012
+      split.value = Math.max(0, lens.dread - 0.7) * 0.03 + lens.hurt * 0.005
       run(finish, last, null)
     },
     resize(camera) {

@@ -16,6 +16,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { wobble } from '../math.ts'
 import type { Place } from './assets.ts'
 import type { Vec3 } from './field.ts'
+import { createGlass, type Glass } from './glass.ts'
 import { floorName, PANE, roll } from './levels.ts'
 import type { Surfaces } from './surface.ts'
 
@@ -26,6 +27,7 @@ interface Screen {
 
 interface Cabin {
   group: Group
+  glass: Glass
   set(open: number, shake: number, pressed: number, ready: number, time: number): void
   show(floor: number, arrow: boolean, saved: number, total: number, alarm: boolean): void
 }
@@ -84,7 +86,7 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     tiling: [0.4, 1],
   })
   plate.gain = 0.6
-  const glass = new MeshBasicMaterial({ color: new Color(0.02, 0.03, 0.035), transparent: true, opacity: 0.1 })
+  const glass = createGlass()
 
   const leaves = [-1, 1].map((side) => {
     const leaf = new Group()
@@ -121,12 +123,7 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     slab(hole.x0 - f, hole.x0 + lip, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
     slab(hole.x1 - lip, hole.x1 + f, hole.y0 + lip, hole.y1 - lip, dark.material, d + 0.014)
     slab(0.06, w - 0.06, 0.1, 0.3, dark.material, d + 0.008)
-    const pane = part(leaf, new PlaneGeometry(hole.x1 - hole.x0, hole.y1 - hole.y0), glass, [
-      (side * (hole.x0 + hole.x1)) / 2,
-      (hole.y0 + hole.y1) / 2,
-      0,
-    ])
-    pane.renderOrder = 4
+    for (const pane of glass.panes) if (pane.side === side) leaf.add(pane.mesh)
     group.add(leaf)
     return { leaf, side }
   })
@@ -182,6 +179,7 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
   let shown = ''
   return {
     group,
+    glass,
     set(open, shake, pressed, ready, time) {
       const eased = open * open * (3 - 2 * open)
       for (const { leaf, side } of leaves) {

@@ -50,6 +50,7 @@ interface Troupe {
 }
 
 const GRAIN = 0.018
+const BLACKOUT_AT = 1.25
 const atOnce: Turn = () => Promise.resolve()
 
 function lightning(s: number): number {
@@ -305,6 +306,7 @@ export async function createStage(
     handle(event, world) {
       switch (event.type) {
         case 'start':
+          cabin.glass.wipe()
           pressed = 1
           break
         case 'arrive': {
@@ -410,7 +412,7 @@ export async function createStage(
       let cabinLevel = below ? mix(here.look.cabin, below.look.cabin, fallen) : here.look.cabin
       if (moving) cabinLevel *= 1 - pace(share) * (0.08 + 0.05 * Math.sin(t * 9))
       if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
-      if (caught) cabinLevel = hash(t * 20) > 0.5 ? 1.2 : 0.25
+      if (caught) cabinLevel = world.clock < 0.1 ? 0.04 : hash(t * 9) > 0.35 ? 1.2 : 0.5
       light.cabinGain.value = cabinLevel
       const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * here.power)
       own.beam.value = live * (caught ? 0 : out ? 0.3 : beam)
@@ -433,6 +435,15 @@ export async function createStage(
       follow(back, below ?? here)
       const now = { world, blend, dt, camera, exit }
       actors.place({ ...now, visitors: world.visitors, lit: Math.min(1, here.power * 1.5) * seen })
+      const struck = cabin.glass.touch(actors.contacts, moving)
+      if (struck) {
+        director.jolt(1)
+        rattle = Math.max(rattle, 1.1)
+        if (struck.left && world.barred % 2 === 0) cabin.glass.crack(Math.sign(struck.x), struck.x, struck.y)
+      }
+      const { mouth } = actors
+      if (mouth) cabin.glass.breathe(Math.sign(mouth.x), mouth.x, mouth.y, 0.55 + 0.35 * Math.sin(t * 5))
+      cabin.glass.update(dt, cabinLevel)
       back.actors.place({ ...now, visitors: world.coming, lit: 0 })
       for (const { at, light } of below ? [front, back] : [front])
         at.finish.light.casters.value.forEach((c, i) => c.copy(light.casters.value[i]))
@@ -483,7 +494,9 @@ export async function createStage(
       )
       surfaces.update()
 
-      fade = approach(fade, phase === 'dead' ? 0.25 : 1, phase === 'dead' ? 4 : 2, dt)
+      const gone = phase === 'caught' && world.clock > BLACKOUT_AT
+      if (gone) fade = 0
+      else fade = approach(fade, phase === 'dead' ? 0.25 : 1, phase === 'dead' ? 4 : 2, dt)
       dawn = approach(dawn, out ? 1 : below?.dawn ? fallen * 0.5 : 0, 1.5, dt)
       const cut = phase === 'exiting' ? 1 - 0.9 * (1 - smooth(0, 0.3, Math.abs(world.clock - STEP_OUT))) : 1
       const exposure = here.place.info.exposure

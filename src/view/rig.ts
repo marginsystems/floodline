@@ -21,6 +21,7 @@ import type { Model } from './assets.ts'
 import type { Light } from './light.ts'
 import { BODIES, CLIPS, type ClipName } from './people.ts'
 import { createPin } from './pin.ts'
+import { palmTo, type Arm } from './reach.ts'
 import { CASTER_LAYER } from './shadows.ts'
 import { createBlend, type Blend } from './blend.ts'
 import { createSkin, type Look } from './skin.ts'
@@ -41,6 +42,7 @@ interface Warp {
   eyes: number
   ember: number
   pin: number
+  spark: number
 }
 
 export interface Rig {
@@ -51,6 +53,8 @@ export interface Rig {
   pose(phase: number, clock: number, once: number): void
   headAt(out: Vector3): Vector3
   footAt(left: boolean, out: Vector3): Vector3
+  palm(left: boolean, target: Vector3, weight: number, claw: number): void
+  carry(on: boolean): void
 }
 
 export type Maker = (cast: Cast, layer: number, casts: boolean) => Rig
@@ -83,6 +87,13 @@ interface Joint {
   place: Vector3
 }
 
+interface Finger {
+  node: Object3D
+  turn: Quaternion
+  rest: Quaternion
+}
+
+const FINGERS = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'] as const
 const MOVING: ReadonlySet<ClipName> = new Set(['walk', 'run', 'creep'])
 type Shade = [at: number, color: string]
 
@@ -149,6 +160,7 @@ export function stillWarp(): Warp {
     eyes: 0,
     ember: 0,
     pin: 0,
+    spark: 1,
   }
 }
 
@@ -182,6 +194,31 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
   const head = joints.get('Head')?.node ?? scene
   const leftToe = scene.getObjectByName('LeftToeBase')
   const rightToe = scene.getObjectByName('RightToeBase')
+
+  const fingersOf = (side: 'Left' | 'Right'): Finger[] =>
+    FINGERS.flatMap((name) =>
+      [1, 2, 3].flatMap((knuckle) => {
+        const node = scene.getObjectByName(`${side}Hand${name}${knuckle}`)
+        return node ? [{ node, turn: node.quaternion.clone(), rest: node.quaternion.clone() }] : []
+      }),
+    )
+  const armOf = (left: boolean): Arm | null => {
+    const side = left ? 'Left' : 'Right'
+    const [shoulder, elbow, hand, index, middle, pinky] = [
+      'Arm',
+      'ForeArm',
+      'Hand',
+      'HandIndex1',
+      'HandMiddle1',
+      'HandPinky1',
+    ].map((name) => scene.getObjectByName(side + name))
+    return shoulder && elbow && hand && index && middle && pinky
+      ? { shoulder, elbow, hand, index, middle, pinky, left }
+      : null
+  }
+  const hands = { left: fingersOf('Left'), right: fingersOf('Right') }
+  const arms = { left: armOf(true), right: armOf(false) }
+  const prop = scene.getObjectByName(`${cast}_prop`)
 
   const mixer = new AnimationMixer(scene)
   const actions = new Map<ClipName, AnimationAction>()
@@ -260,6 +297,18 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       const foot = (left ? leftToe : rightToe) ?? root
       return foot.getWorldPosition(out)
     },
+    palm(left, target, weight, claw) {
+      const arm = left ? arms.left : arms.right
+      if (!arm || weight <= 0) return
+      for (const { node, rest } of left ? hands.left : hands.right) {
+        node.quaternion.slerp(rest, weight)
+        node.rotateX(claw * weight)
+      }
+      palmTo(arm, target, weight)
+    },
+    carry(on) {
+      if (prop) prop.visible = on
+    },
     pose(phase, clock, once) {
       for (const [name, action] of actions) {
         const w = blend.weights.get(name) ?? 0
@@ -275,7 +324,9 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
         joint.node.quaternion.copy(joint.turn)
         joint.node.position.copy(joint.place)
       }
+      for (const finger of [...hands.left, ...hands.right]) finger.node.quaternion.copy(finger.turn)
       mixer.update(0)
+      for (const finger of [...hands.left, ...hands.right]) finger.turn.copy(finger.node.quaternion)
       for (const joint of joints.values()) {
         joint.turn.copy(joint.node.quaternion)
         joint.place.copy(joint.node.position)
@@ -322,7 +373,10 @@ export function createRig(cast: Cast, model: Model, light: Light, layer: number,
       face('scream', warp.scream)
       face('blink', warp.blink)
       glowMat.color.copy(skin.glow).multiplyScalar(warp.eyes * 3.5)
-      for (const eye of eyes) eye.visible = warp.eyes > 0.01
+      for (const eye of eyes) {
+        eye.visible = warp.eyes > 0.01
+        eye.scale.setScalar((0.075 * warp.spark) / headScale)
+      }
       pin?.show(skin.extra.w > 0.5 ? warp.pin : 0)
       emberMat.color.setRGB(1.6 * warp.ember, 0.01 * warp.ember, 0)
       emberMat.opacity = Math.min(1, warp.ember * 2) * skin.extra.w

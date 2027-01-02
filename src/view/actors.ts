@@ -4,6 +4,8 @@ import { firstRide, travelShare } from '../sim/descent.ts'
 import { inWater, isMimic, isMonster } from '../sim/route.ts'
 import type { Cast, Visitor, World } from '../sim/types.ts'
 import { hesitating } from '../sim/world.ts'
+import { blows, lifted, palmOnGlass, type Contact } from './assault.ts'
+import { PANE } from './levels.ts'
 import { CASTERS, type Light } from './light.ts'
 import { MAIN_ONLY, MIRROR_ONLY } from './optics.ts'
 import { BODIES, type ClipName } from './people.ts'
@@ -22,6 +24,7 @@ interface Actor {
   chest: number
   lean: number
   clock: number
+  blows: { left: number[]; right: number[] }
 }
 
 interface Scene {
@@ -39,6 +42,8 @@ export interface Actors {
   nearest: number
   lead: Vector3 | null
   count: number
+  contacts: Contact[]
+  mouth: Vector3 | null
   place(scene: Scene): void
   footfall(visitor: Visitor, out: Vector3): Vector3
   warm(casts: readonly Cast[], ready: () => Promise<void>): Promise<void>
@@ -47,6 +52,8 @@ export interface Actors {
 
 const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 const WATCHER_AT = new Vector3(0.2, 0, -8.2)
+const CABIN_LAMP = new Vector3(0.78, 0.6, 0.43)
+const FACE_AT = -0.19
 
 const settingOff = (v: Visitor): number => smooth(0.2, 1, v.age)
 const standing = (v: Visitor): boolean => v.state === 'waiting' || v.state === 'unseen'
@@ -76,6 +83,8 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   const left = new Vector3()
   const right = new Vector3()
   const fill = new Vector3(0.1, 0.085, 0.07)
+  const target = new Vector3()
+  const mouth = new Vector3()
   let watcher: Rig | null = null
   let watched = 0
   let cast = 0
@@ -116,7 +125,12 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       chest: 0,
       lean: 0,
       clock: v.id * 1.7,
+      blows: {
+        left: blows(BODIES[v.cast].clips.knock, true),
+        right: blows(BODIES[v.cast].clips.knock, false),
+      },
     }
+    seen.carry(true)
     live.set(v.id, actor)
     return actor
   }
@@ -162,6 +176,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       eyes: 0,
       ember: 0,
       pin: 0,
+      spark: 1,
     })
     warp.fear = leaving ? 0 : v.running ? 1 : v.state === 'boarding' ? 0.2 : v.state === 'barred' ? 1 : 0.5
     const lid = (t + v.id * 1.3) % 3.7
@@ -187,7 +202,8 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       warp.swell = 0.15 * snap
       warp.tilt = side * 0.25 * snap
       warp.eyes = 0.5 * snap
-      glow = 0.08 * shown
+      glow = 0.02 * shown
+      warp.spark = 0.7
       dark = 0
     }
 
@@ -227,8 +243,19 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     }
     if (v.state === 'barred' && isMonster(v)) {
       turn = 1
-      warp.scream = 1
+      warp.scream = 0.85 + 0.35 * wobble(t * 4, v.id)
+      warp.eyes = 1.2
+      warp.spark = 0.55
+      warp.stretch = 0.05
+      warp.reach = 0
+      warp.twitch *= 0.4
       dark = 0
+      glow = 0
+      if (v.halted) {
+        warp.lean = 0.16
+        warp.tilt = 0.3 * wobble(t * 1.1, v.id + 4)
+        warp.lookPitch = 0.05
+      }
     }
     let fade = hunter ? smooth(0, 0.6, v.age) : mirror ? early : 1
     if (leaving) fade = 1 - smooth(exit - 0.4, exit - 2.4, z)
@@ -247,6 +274,12 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     else skin.glow.setRGB(1, 0.12, 0.05)
     probe([x, 0.5, z], skin.low)
     probe([x, 1.5, z], skin.high)
+    if (v.state === 'barred' && !mirror) {
+      const near = smooth(-2.6, -0.7, z) * light.cabinGain.value
+      skin.high[4].addScaledVector(CABIN_LAMP, near)
+      skin.high[2].addScaledVector(CABIN_LAMP, near * 0.5)
+      skin.low[4].addScaledVector(CABIN_LAMP, near * 0.12)
+    }
     if (leaving)
       for (const cube of [skin.low, skin.high]) cube.forEach((c, i) => c.addScaledVector(fill, i === 4 ? 1.6 : 0.6))
   }
@@ -260,6 +293,26 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     for (const foot of [rig.footAt(true, left), rig.footAt(false, right)]) {
       const up = clamp((foot.y - group.position.y - 0.02) / 0.22)
       slots[cast++].set(foot.x - bx, foot.z - bz, 0.13 + up * 0.1, 0.75 * (1 - up * 0.85) * fade)
+    }
+  }
+
+  const assault = (rig: Rig, v: Visitor, actor: Actor, z: number): void => {
+    const near = smooth(-1.9, -0.8, z)
+    if (near <= 0) return
+    const side = v.lane < 0 ? -1 : 1
+    const rise = group.position.y
+    const close = v.halted ? smooth(0, 0.22, v.since) : 0
+    rig.carry(false)
+    rig.headAt(face)
+    rig.root.position.x += ((side * (PANE.x0 + PANE.x1)) / 2 - face.x) * close
+    rig.root.position.z += (FACE_AT - face.z) * close
+    rig.root.updateMatrixWorld(true)
+    for (const left of [true, false]) {
+      const lift = v.halted ? lifted(v.since, left ? actor.blows.left : actor.blows.right) : 1
+      const palm = palmOnGlass(side, left, face.y - rise, lift)
+      rig.palm(left, target.set(palm.x, palm.y + rise, palm.z), near, 0.12)
+      if (v.halted && lift < 0.05 && light.door.value < 0.02)
+        actors.contacts.push({ key: v.id, x: palm.x, y: palm.y + rise + 0.07, left })
     }
   }
 
@@ -304,6 +357,8 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     nearest: 8,
     lead: null,
     count: 0,
+    contacts: [],
+    mouth: null,
     feet() {
       const first = live.values().next().value
       if (!first) return []
@@ -339,6 +394,8 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       actors.nearest = 8
       actors.lead = null
       actors.count = 0
+      actors.contacts = []
+      actors.mouth = null
       for (const c of light.casters.value) c.w = 0
       cast = 0
       exit = end
@@ -358,19 +415,22 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
 
         if (killer) {
           actor.lunge += dt
-          const k = smooth(0, 0.3, world.clock)
+          const k = smooth(0.06, 0.26, world.clock)
+          const bite = smooth(0.92, 1.24, world.clock)
+          const gap = mix(mix(0.5, 0.36, smooth(0.25, 0.9, world.clock)), 0.13, bite)
           drive(rig, 'lunge', actor, dt)
           dress(rig, v, x, z, t, 1, false)
           Object.assign(rig.warp, {
             tilt: 0.15 * wobble(t * 12, 3),
             stretch: 0.1,
-            reach: 0.2,
+            reach: 0.1,
             swell: 0.1,
-            scream: 1.2,
-            eyes: 0.25,
+            scream: 0.95 + 0.15 * wobble(t * 9, 7),
+            eyes: 0.75 - 0.4 * bite,
+            spark: 0.34,
           })
           rig.warp.twitch = wobble(t * 25, 5) * 0.15
-          rig.skin.look.set(0, 0.2, 1, 0)
+          rig.skin.look.set(0, 0.04, 1, 0)
           rig.skin.extra.set(1.4, 1, 1, 1)
           rig.root.position.set(x, 0, z)
           rig.root.rotation.set(0, 0, 0)
@@ -378,11 +438,22 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           rig.headAt(face)
           const shake = 0.015
           rig.root.position.x += (camera.position.x - face.x) * k + wobble(t * 25, 1) * shake
-          rig.root.position.y += (camera.position.y - 0.08 - face.y) * k + wobble(t * 25, 2) * shake
-          rig.root.position.z += (camera.position.z - 0.62 - face.z) * k
-          for (const c of rig.skin.high) c.set(0.25, 0.22, 0.22)
-          rig.skin.high[4].set(0.9, 0.75, 0.7)
-          rig.skin.high[3].set(0.8, 0.3, 0.25)
+          rig.root.position.y += (camera.position.y - 0.05 + bite * 0.07 - face.y) * k + wobble(t * 25, 2) * shake
+          rig.root.position.z += (camera.position.z - gap - face.z) * k
+          rig.root.updateMatrixWorld(true)
+          for (const left of [true, false]) {
+            const out = left ? 1 : -1
+            target.copy(camera.position)
+            target.x += out * (left ? 0.24 : 0.21) + wobble(t * 7, out + 3) * 0.02
+            target.y += (left ? -0.22 : -0.13) + wobble(t * 7, out + 9) * 0.03
+            target.z -= left ? 0.34 : 0.27
+            rig.palm(left, target, smooth(0.04, 0.26, world.clock), 0.42)
+          }
+          rig.carry(false)
+          const lamp = 0.3 + 0.7 * light.cabinGain.value
+          for (const c of rig.skin.high) c.setScalar(0.12 * lamp)
+          rig.skin.high[4].set(1.15, 1.02, 0.92).multiplyScalar(lamp)
+          rig.skin.high[3].set(1, 0.8, 0.66).multiplyScalar(lamp)
           if (actor.mirrored) actor.mirrored.root.visible = false
           actors.nearest = 0.8
           actors.count = 1
@@ -428,6 +499,10 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           }
           if (r === actor.cover) r.skin.extra.w *= 1 - told
           r.pose(stride, actor.clock, actor.lunge)
+          if (r === rig && v.state === 'barred') {
+            if (isMonster(v)) assault(rig, v, actor, z)
+            if (v.halted) actors.mouth = rig.headAt(mouth)
+          }
         }
         actor.fresh = false
         shade(rig, x, z, yaw, v.tell === 'hollow' ? 1 - told : undefined)

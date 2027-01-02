@@ -172,6 +172,7 @@ export function createDirector(): Director {
       )
       aim.set(now.aimX + wobble(time * 18, 4) * jolt * 2, now.aimY + wobble(time * 18, 5) * jolt * 2, -6)
       camera.lookAt(aim)
+      if (phase === 'caught') camera.rotateZ(0.11 * smooth(0.1, 0.4, clock) + wobble(time * 14, 7) * 0.02)
       if (jolt > 0) camera.rotateZ(wobble(time * 16, 3) * jolt * 0.4)
       if (Math.abs(camera.fov - now.fov) > 1e-4) {
         camera.fov = now.fov
