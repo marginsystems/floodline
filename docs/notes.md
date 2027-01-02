@@ -107,7 +107,7 @@ Light from the cabin reaches a monster only after it was shut out. Nothing here 
 
 ## Caught
 
-The lights cut out for 0.1 s with only the eyes left, then the face and both hands come at the camera, which rolls and steps back. From 0.92 s the face closes in until the mouth covers the lens, at 1.25 s the picture goes black, and the card comes at 1.7 s. The overlay fades out at once. The lights change at most 9 times a second between half and full. Keep it from flashing harder or faster.
+The lights cut out for 0.1 s with only the eyes left, then the face and both hands come at the camera, which rolls and steps back. From 0.92 s the face closes in and darkens until the mouth fills the picture, at 1.18 s it goes black, and the card comes at 1.7 s. The face stops 0.215 m in front of the lens, because closer than 0.2 m the picture shows the inside of the head and the clothes. The overlay fades out at once. The lights change at most 9 times a second between half and full. Keep it from flashing harder or faster.
 
 ## Camera
 

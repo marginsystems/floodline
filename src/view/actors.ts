@@ -4,7 +4,7 @@ import { firstRide, travelShare } from '../sim/descent.ts'
 import { inWater, isMimic, isMonster } from '../sim/route.ts'
 import type { Cast, Visitor, World } from '../sim/types.ts'
 import { hesitating } from '../sim/world.ts'
-import { blows, lifted, palmOnGlass, type Contact } from './assault.ts'
+import { blows, gapToLens, lifted, palmOnGlass, swallowed, type Contact } from './assault.ts'
 import { PANE } from './levels.ts'
 import { CASTERS, type Light } from './light.ts'
 import { MAIN_ONLY, MIRROR_ONLY } from './optics.ts'
@@ -416,8 +416,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
         if (killer) {
           actor.lunge += dt
           const k = smooth(0.06, 0.26, world.clock)
-          const bite = smooth(0.92, 1.24, world.clock)
-          const gap = mix(mix(0.5, 0.36, smooth(0.25, 0.9, world.clock)), 0.13, bite)
+          const bite = swallowed(world.clock)
           drive(rig, 'lunge', actor, dt)
           dress(rig, v, x, z, t, 1, false)
           Object.assign(rig.warp, {
@@ -439,7 +438,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           const shake = 0.015
           rig.root.position.x += (camera.position.x - face.x) * k + wobble(t * 25, 1) * shake
           rig.root.position.y += (camera.position.y - 0.05 + bite * 0.07 - face.y) * k + wobble(t * 25, 2) * shake
-          rig.root.position.z += (camera.position.z - gap - face.z) * k
+          rig.root.position.z += (camera.position.z - gapToLens(world.clock) - face.z) * k
           rig.root.updateMatrixWorld(true)
           for (const left of [true, false]) {
             const out = left ? 1 : -1
@@ -450,7 +449,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
             rig.palm(left, target, smooth(0.04, 0.26, world.clock), 0.42)
           }
           rig.carry(false)
-          const lamp = 0.3 + 0.7 * light.cabinGain.value
+          const lamp = (0.3 + 0.7 * light.cabinGain.value) * (1 - 0.75 * bite * bite)
           for (const c of rig.skin.high) c.setScalar(0.12 * lamp)
           rig.skin.high[4].set(1.15, 1.02, 0.92).multiplyScalar(lamp)
           rig.skin.high[3].set(1, 0.8, 0.66).multiplyScalar(lamp)

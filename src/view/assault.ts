@@ -4,6 +4,8 @@ import { PANE } from './levels.ts'
 export const POUNDING = 1.5
 const WRIST_DEPTH = 0.055
 const LIFT = 0.2
+export const BLACKOUT_AT = 1.18
+export const MOUTH_DEPTH = 0.205
 
 export interface Contact {
   key: number
@@ -46,6 +48,14 @@ export function palmOnGlass(side: number, left: boolean, headHeight: number, lif
     y: Math.min(PANE.y1 - 0.24, headHeight - (left ? 0.2 : 0.3)) + lift * 0.1,
     z: -WRIST_DEPTH - lift * LIFT,
   }
+}
+
+export function swallowed(clock: number): number {
+  return smooth(0.92, BLACKOUT_AT, clock)
+}
+
+export function gapToLens(clock: number): number {
+  return mix(mix(0.5, 0.36, smooth(0.25, 0.9, clock)), MOUTH_DEPTH + 0.01, swallowed(clock))
 }
 
 export function onPane(x: number, y: number): boolean {

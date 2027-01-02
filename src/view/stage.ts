@@ -5,6 +5,7 @@ import { glide, pace, targetFloor, travelShare } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
 import type { SimEvent, World } from '../sim/types.ts'
 import { currentStop, STEP } from '../sim/world.ts'
+import { BLACKOUT_AT } from './assault.ts'
 import { createActors, type Actors } from './actors.ts'
 import { loadAssets, type Place } from './assets.ts'
 import { createCabin } from './cabin.ts'
@@ -50,7 +51,6 @@ interface Troupe {
 }
 
 const GRAIN = 0.018
-const BLACKOUT_AT = 1.25
 const atOnce: Turn = () => Promise.resolve()
 
 function lightning(s: number): number {

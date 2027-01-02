@@ -2,7 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import people from '../src/generated/people.json' with { type: 'json' }
 import { HALT_Z } from '../src/sim/world.ts'
-import { blows, lifted, onPane, palmOnGlass, POUNDING } from '../src/view/assault.ts'
+import {
+  BLACKOUT_AT,
+  blows,
+  gapToLens,
+  lifted,
+  MOUTH_DEPTH,
+  onPane,
+  palmOnGlass,
+  POUNDING,
+} from '../src/view/assault.ts'
 import { pressure, PRINT_TALL, PRINT_WIDE } from '../src/view/handprint.ts'
 
 const bodies = Object.entries(people)
@@ -65,4 +74,14 @@ test('a print looks like a hand: four fingers and a thumb on one side', () => {
     Array.from({ length: 30 }, (_, i) => pressure(x, -0.03 + i * 0.002, 3)).filter((wet) => wet > 0).length
   assert.ok(column(0.055) > column(-0.055) + 3)
   assert.equal(pressure(PRINT_WIDE / 2, PRINT_TALL / 2, 3), 0)
+})
+
+test('the picture goes black before the lens passes through the mouth', () => {
+  let last = Infinity
+  for (let clock = 0; clock <= BLACKOUT_AT; clock += 1 / 120) {
+    const gap = gapToLens(clock)
+    assert.ok(gap > MOUTH_DEPTH && gap <= last)
+    last = gap
+  }
+  assert.ok(last < MOUTH_DEPTH + 0.03)
 })
