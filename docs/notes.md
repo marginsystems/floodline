@@ -113,6 +113,8 @@ The floor mixes a sharp planar reflection in the puddles with blurred, verticall
 
 The lobby loads in the background after the game starts and rises into view like any other floor. Before it is used, `src/view/warm.ts` decodes its pictures away from the main thread and hands them to the graphics card one per frame, then links its shaders, then draws each object once into a one-pixel target. Without that the last ride began with a stall of 1.6 s on a fast graphics card. Once the doors there are fully open, a short dip covers the cut to the camera inside the lobby. Nothing changes floors during that dip. If the lobby has not loaded when the last ride starts, the ending plays in the corridor.
 
+The notice waits at 1 percent opacity behind the title card instead of at zero. Chrome draws nothing that is fully transparent, and drawing this tilted panel with its small gradients for the first time holds the graphics card for about half a second. That used to happen right after the start button.
+
 ## Shimmer
 
 What caused crawling edges in the first version and what replaced it:
