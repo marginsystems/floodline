@@ -11,6 +11,7 @@ import {
   LUNGE_TIME,
   reachable,
   SILL_Z,
+  START_TIME,
 } from './route.ts'
 import { boarded, streakBonus } from './score.ts'
 import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from './types.ts'
@@ -30,6 +31,7 @@ const EXIT_GAP = 1.05
 const EXIT_LIMIT = 12
 const MOST_LEAVING = 7
 const EVEN_STEPS = [0, 0.5]
+const MID_STEP = 0.22
 
 export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
   const stops = createRoute(seed, gaits)
@@ -47,6 +49,7 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     door: 0,
     lastDoor: 0,
     visitors: [],
+    coming: [],
     saved: [],
     lost: [],
     barred: 0,
@@ -81,21 +84,25 @@ function laneAt(plan: Plan, z: number): number {
   return plan.lane * (0.55 + 0.45 * ease((-z - 0.3) / 3))
 }
 
-function spawn(world: World, plan: Plan, x: number, z: number, yaw: number): Visitor {
+function spawn(world: World, plan: Plan, x: number, z: number, yaw: number, velocity: number): Visitor {
+  const id = world.nextId++
+  const gait = gaitOf(plan)
+  const { steps = EVEN_STEPS } = world.gaits[plan.cast][gait]
+  const stride = (steps[id % steps.length] + MID_STEP) % 1
   return {
     ...plan,
-    id: world.nextId++,
+    id,
     x,
     z,
     lastX: x,
     lastZ: z,
     yaw,
     lastYaw: yaw,
-    velocity: plan.speed,
-    gait: gaitOf(plan),
+    velocity,
+    gait,
     age: -plan.delay,
-    stride: (world.nextId * 0.37) % 1,
-    lastStride: (world.nextId * 0.37) % 1,
+    stride,
+    lastStride: stride,
     shown: 0,
     state: 'waiting',
     since: 0,
@@ -106,11 +113,19 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number): Vis
   }
 }
 
+export function summon(world: World): void {
+  const plans = world.stops[world.index]?.visitors ?? []
+  world.coming = plans.map((plan) =>
+    spawn(world, plan, laneAt(plan, plan.start), plan.start, 0, plan.tell === 'stalker' ? plan.speed : 0),
+  )
+}
+
 function arrive(world: World, events: SimEvent[]): void {
   const stop = world.stops[world.index]
   world.floor = stop.floor
   world.idle = 0
-  world.visitors = stop.visitors.map((plan) => spawn(world, plan, laneAt(plan, plan.start), plan.start, 0))
+  world.visitors = world.coming
+  world.coming = []
   enter(world, 'opening')
   events.push({ type: 'arrive', stop })
 }
@@ -147,10 +162,13 @@ export function hesitating(visitor: Visitor): boolean {
   return visitor.state === 'walking' && visitor.paused > 0 && visitor.paused < visitor.pause
 }
 
-function hesitate(visitor: Visitor): void {
-  if (visitor.pause <= 0 || visitor.shown > 0) return
-  if (visitor.paused >= visitor.pause) {
-    visitor.velocity = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
+function adjustSpeed(visitor: Visitor): void {
+  if (visitor.shown > 0) return
+  const resumed = visitor.pause > 0 && visitor.paused >= visitor.pause
+  const gain = resumed ? EASE : visitor.speed / START_TIME
+  const faster = Math.min(visitor.speed, visitor.velocity + gain * STEP)
+  if (visitor.pause <= 0 || resumed) {
+    visitor.velocity = faster
     return
   }
   const left = visitor.pauseAt - visitor.z
@@ -159,7 +177,7 @@ function hesitate(visitor: Visitor): void {
     visitor.paused += STEP
     return
   }
-  visitor.velocity = Math.min(visitor.speed, Math.max(0.2, Math.sqrt(2 * EASE * left)))
+  visitor.velocity = Math.min(faster, Math.max(0.2, Math.sqrt(2 * EASE * left)))
 }
 
 function sideOf(visitor: Visitor): number {
@@ -176,8 +194,8 @@ function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void 
     visitor.velocity = Math.min(5, visitor.velocity + 12 * STEP)
   } else {
     const brake = Math.sqrt(Math.max(0, 2 * 3 * left))
-    const pace = visitor.paused > 0 ? Math.min(visitor.speed, visitor.velocity + EASE * STEP) : visitor.velocity
-    visitor.velocity = Math.min(Math.max(pace, 0.6), Math.max(0.35, brake))
+    const faster = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
+    visitor.velocity = Math.min(faster, Math.max(0.35, brake))
   }
   if (left <= visitor.velocity * STEP) {
     visitor.velocity = 0
@@ -193,6 +211,7 @@ function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void 
 }
 
 function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
+  if (visitor.state === 'unseen') return
   visitor.age += STEP
   visitor.since += STEP
   if (visitor.state === 'waiting') {
@@ -202,7 +221,7 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
   }
   switch (visitor.state) {
     case 'walking': {
-      hesitate(visitor)
+      adjustSpeed(visitor)
       if (isMonster(visitor) && visitor.z >= visitor.revealAt) {
         if (visitor.shown === 0) {
           events.push({ type: 'reveal', visitor })
@@ -281,7 +300,8 @@ function shutOut(world: World, events: SimEvent[]): void {
 
 function depart(world: World, events: SimEvent[]): void {
   world.index++
-  world.visitors = world.visitors.filter((visitor) => visitor.state === 'barred')
+  world.visitors = world.visitors.filter((visitor) => visitor.state === 'barred' || visitor.state === 'unseen')
+  summon(world)
   enter(world, 'travel')
   events.push({ type: 'leave' })
 }
@@ -313,7 +333,7 @@ function reachGround(world: World, events: SimEvent[]): void {
       pauseAt: 0,
       pause: 0,
     }
-    return spawn(world, plan, exitX(lane, EXIT_FROM), EXIT_FROM, Math.PI)
+    return spawn(world, plan, exitX(lane, EXIT_FROM), EXIT_FROM, Math.PI, plan.speed)
   })
   events.push({ type: 'ground' })
 }
@@ -430,5 +450,6 @@ export function retry(world: World): void {
   world.door = world.lastDoor = 0
   world.visitors = []
   world.floor = (world.stops[world.index]?.floor ?? FIRST_FLOOR) + 1
+  summon(world)
   enter(world, 'travel')
 }

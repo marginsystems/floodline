@@ -162,7 +162,7 @@ interface Sprite {
 const geometry = new PlaneGeometry(1.6, 1.4)
 geometry.translate(0, 0.7, 0)
 
-export async function loadSprites(light: Light): Promise<Maker> {
+export async function loadSprites(): Promise<(light: Light) => Maker> {
   const loader = new TextureLoader()
   const load = async (path: string, srgb: boolean): Promise<Texture> => {
     const map = await loader.loadAsync(path)
@@ -181,7 +181,7 @@ export async function loadSprites(light: Light): Promise<Maker> {
       }),
     ),
   )
-  return (cast, layer) => {
+  return (light) => (cast, layer) => {
     const sprite = sprites.get(STAND_IN[cast])
     if (!sprite) throw Error(`No sprite for ${cast}`)
     const { aspect, scale, head: heads } = sprite.sheet

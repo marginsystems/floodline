@@ -76,6 +76,7 @@ export interface World {
   door: number
   lastDoor: number
   visitors: Visitor[]
+  coming: Visitor[]
   saved: Rescue[]
   lost: Rescue[]
   barred: number

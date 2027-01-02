@@ -5,13 +5,13 @@ import { glide, pace, targetFloor, travelShare } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
 import type { SimEvent, World } from '../sim/types.ts'
 import { currentStop, STEP } from '../sim/world.ts'
-import { createActors } from './actors.ts'
+import { createActors, type Actors } from './actors.ts'
 import { loadAssets, type Place } from './assets.ts'
 import { createCabin } from './cabin.ts'
 import { createDirector } from './camera.ts'
 import { createFloor } from './floor.ts'
 import { floorName, levelsAt, mirrorsAbove, STEP_OUT } from './levels.ts'
-import { createLight, lift } from './light.ts'
+import { createLight, lift, type Light } from './light.ts'
 import { createOptics, FLOOR_ONLY, MAIN_ONLY, type Report } from './optics.ts'
 import { CAST } from './people.ts'
 import { LOBBY_POOLS, MOST_POOLS, TITLE_POOLS } from './puddles.ts'
@@ -40,6 +40,12 @@ interface Stage {
 interface Shell {
   group: Group
   floor: ReturnType<typeof createFloor>
+}
+
+interface Troupe {
+  light: Light
+  actors: Actors
+  at: Storey
 }
 
 const GRAIN = 0.018
@@ -104,17 +110,33 @@ export async function createStage(
   let below: Storey | null = null
   here.group.visible = true
 
-  const cast = surfaces.finish(assets.hall)
-  const make: Maker = flat
-    ? await loadSprites(cast.light)
-    : (who, layer, casts) => {
+  const makerFor: (light: Light) => Maker = flat
+    ? await loadSprites()
+    : (light) => (who, layer, casts) => {
         const model = assets.models.get(who)
         if (!model) throw Error(`No model for ${who}`)
-        return createRig(who, model, cast.light, layer, casts)
+        return createRig(who, model, light, layer, casts)
       }
+  const assemble = (): Troupe => {
+    const { light } = surfaces.finish(assets.hall)
+    const actors = createActors(makerFor(light), light, (at, out, gain) => troupe.at.finish.probe(at, out, gain))
+    const troupe: Troupe = { light, actors, at: here }
+    scene.add(actors.group)
+    return troupe
+  }
+  let front = assemble()
+  let back = assemble()
   const cabin = createCabin(assets.hall, surfaces)
-  const actors = createActors(make, cast.light, (at, out, gain) => here.finish.probe(at, out, gain))
-  scene.add(cabin.group, actors.group)
+  scene.add(cabin.group)
+  const follow = (troupe: Troupe, storey: Storey): void => {
+    const { light, actors } = troupe
+    const { light: own } = storey.finish
+    troupe.at = storey
+    light.copy(own)
+    lift(light, own.rise.value)
+    actors.group.position.y = own.rise.value
+    actors.group.updateMatrixWorld()
+  }
 
   let rattle = 0
   let pressed = 0
@@ -153,7 +175,6 @@ export async function createStage(
     here = next
     here.group.visible = true
     here.raise(0, false)
-    actors.exit = here.place.info.exit
     surfaces.home.use(here.place)
     shell.group.visible = false
     shell = shells[here.dawn ? 1 : 0]
@@ -193,6 +214,7 @@ export async function createStage(
     here.raise(0, false)
     const next = below
     below = null
+    ;[front, back] = [back, front]
     occupy(next)
   }
 
@@ -208,23 +230,29 @@ export async function createStage(
   resize()
   const paint = (holder: Storey): void => {
     const other = below ? (holder === here ? below : here) : null
+    const away = holder === here ? back : front
     optics.plane = holder.finish.light.rise.value
     optics.draw(
       scene,
       camera,
-      (renderer) =>
-        shadows.draw(renderer, scene, cast.light, [light, cast.light, ...storeys.map((s) => s.finish.light)]),
+      (renderer) => {
+        back.actors.group.visible = false
+        const others = [light, front.light, back.light, ...storeys.map((s) => s.finish.light)]
+        shadows.draw(renderer, scene, front.light, others)
+        back.actors.group.visible = true
+      },
       (on) => {
         if (other) other.group.visible = !on
-        if (holder !== here) actors.group.visible = !on
+        away.actors.group.visible = !on
       },
     )
   }
   light.copy(here.finish.light)
-  cast.light.copy(here.finish.light)
+  front.light.copy(here.finish.light)
+  back.light.copy(here.finish.light)
   halls[1].group.visible = true
   halls[1].raise(0, true)
-  actors.warm(CAST, () => paint(here))
+  front.actors.warm(CAST, () => back.actors.warm(CAST, () => paint(here)))
   halls[1].raise(0, false)
   halls[1].group.visible = false
   const arrived = assets.lobby.then((place) => {
@@ -238,7 +266,7 @@ export async function createStage(
 
   return {
     lobby: arrived,
-    feet: () => actors.feet(),
+    feet: () => front.actors.feet(),
     direct: (angle) => director.direct(angle),
     strike() {
       strike(1, 12)
@@ -282,7 +310,7 @@ export async function createStage(
         }
         case 'step': {
           const v = event.visitor
-          actors.footfall(v, spot)
+          front.actors.footfall(v, spot)
           const strength = v.gait === 'run' ? 1.5 : 1
           if (here.floor.splash(spot.x, spot.z, strength) && (v.gait === 'run' || v.z > -5))
             here.air.burst(spot.x, spot.z, strength)
@@ -384,14 +412,16 @@ export async function createStage(
         if (door > 0.5) dripListener(x, z)
       })
 
-      cast.light.copy(own)
-      lift(cast.light, own.rise.value)
-      actors.group.position.y = own.rise.value
-      actors.group.updateMatrixWorld()
       const seen = blackout ? Math.min(1, 0.55 + own.flash.value) : 1
-      actors.place(world, blend, dt, camera, Math.min(1, here.power * 1.5) * seen)
-      here.finish.light.casters.value.forEach((c, i) => c.copy(cast.light.casters.value[i]))
-      if (below) for (const c of below.finish.light.casters.value) c.w = 0
+      const { exit } = here.place.info
+      const { actors } = front
+      follow(front, here)
+      follow(back, below ?? here)
+      const now = { world, blend, dt, camera, exit }
+      actors.place({ ...now, visitors: world.visitors, lit: Math.min(1, here.power * 1.5) * seen })
+      back.actors.place({ ...now, visitors: world.coming, lit: 0 })
+      for (const { at, light } of below ? [front, back] : [front])
+        at.finish.light.casters.value.forEach((c, i) => c.copy(light.casters.value[i]))
 
       const leaving = phase === 'escaped' || (phase === 'exiting' && world.clock > STEP_OUT)
       if (leaving !== outside) {
@@ -403,7 +433,7 @@ export async function createStage(
 
       const subject = actors.lead
       if (out) {
-        keyGoal.set(0.8, 3.2, actors.exit - 1)
+        keyGoal.set(0.8, 3.2, exit - 1)
         shadows.aim.set(0, 0, -3.5)
       } else if (subject) {
         keyGoal.set(subject.x * 0.5 + 0.75, 2.55, Math.min(-0.3, subject.z + 1.3))
@@ -414,7 +444,7 @@ export async function createStage(
       const keyWanted = caught ? 0 : out ? live * 0.8 : subject ? live * here.power * (blackout ? 0.35 : 1) : 0
       own.key.value = approach(own.key.value, keyWanted, 6, dt)
       if (own.key.value < 0.005) own.key.value = 0
-      cast.light.copy(own)
+      front.light.copy(own)
       shadows.active = live > 0 && actors.count > 0
 
       if (below) {
@@ -426,7 +456,7 @@ export async function createStage(
       for (const storey of storeys) storey.floor.mirrorOn.value = storey === holder ? mirrorOn : 0
       shell.floor.mirrorOn.value = mirrorOn * (below ? 1 - smooth(0, 0.3, Math.abs(holder.finish.light.rise.value)) : 1)
       light.copy(own)
-      light.casters.value.forEach((c, i) => c.copy(cast.light.casters.value[i]))
+      light.casters.value.forEach((c, i) => c.copy(front.light.casters.value[i]))
 
       cabin.set(door, rattle, pressed, ready, t)
       const stop = currentStop(world)

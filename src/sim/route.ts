@@ -7,6 +7,9 @@ export const SILL_Z = -0.3
 const FARTHEST = -11
 const DEEPEST = -13.5
 export const EASE = 4
+export const START_TIME = 0.7
+const APART = 0.9
+const NEXT_START = 0.5
 export const LUNGE_AT = SILL_Z - 1.2
 export const LUNGE_TIME = 0.3
 
@@ -88,7 +91,8 @@ export function gaitOf(plan: Plan): Gait {
 
 export function exposure(plan: Plan): number {
   const stop = plan.pause > 0 ? plan.pause + plan.speed / EASE : 0
-  return stop + ((isMimic(plan) ? plan.revealAt : SILL_Z) - plan.start) / plan.speed
+  const start = plan.tell === 'stalker' ? 0 : START_TIME / 2
+  return start + stop + ((isMimic(plan) ? plan.revealAt : SILL_Z) - plan.start) / plan.speed
 }
 
 export function arrival(plan: Plan): number {
@@ -177,7 +181,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
         tell,
         delay,
         speed,
-        start: startFor(speed, approach),
+        start: startFor(speed, approach - START_TIME / 2),
         lane,
         revealAt: tell === 'none' ? 0 : LUNGE_AT,
         running: false,
@@ -186,9 +190,10 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
       }
     }
     const behind = (lead: Plan, follow: Plan, gap: number): Plan => {
-      const start = Math.min(lead.start, startFor(follow.speed, arrival(lead) + gap))
+      const far = startFor(follow.speed, arrival(lead) + gap - START_TIME / 2)
+      const start = Math.max(DEEPEST, Math.min(lead.start - APART, far))
       const travel = arrival({ ...follow, start, delay: 0 })
-      return { ...follow, start, delay: Math.max(0, arrival(lead) + gap - travel) }
+      return { ...follow, start, delay: Math.max(lead.delay + NEXT_START, arrival(lead) + gap - travel) }
     }
     const hesitate = (plan: Plan): Plan => ({
       ...plan,
@@ -232,7 +237,7 @@ export function createRoute(seed: number, gaits: Gaits): Stop[] {
       const runner: Plan = {
         ...walker('none', wait, side * 0.45, cast),
         speed,
-        start: startFor(speed, 3.2),
+        start: startFor(speed, 3.2 - START_TIME / 2),
         running: true,
       }
       const due = arrival(runner) + 1.8 - hard * 0.5

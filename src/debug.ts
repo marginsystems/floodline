@@ -1,7 +1,7 @@
 import { arrival, GROUND_FLOOR, inWater, isMonster, LUNGE_AT, reachable, SILL_Z } from './sim/route.ts'
 import { streakBonus } from './sim/score.ts'
 import type { Cast, Mood, Rescue, Stop, Tell, World } from './sim/types.ts'
-import { step } from './sim/world.ts'
+import { step, summon } from './sim/world.ts'
 
 export interface Staging {
   tell: Tell
@@ -50,6 +50,7 @@ export function seek(world: World, index: number): void {
   world.visitors = []
   world.killer = null
   world.floor = (world.stops[index]?.floor ?? GROUND_FLOOR) + 1
+  summon(world)
 }
 
 const planned = new WeakMap<World, Stop[]>()

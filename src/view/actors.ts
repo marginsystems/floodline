@@ -12,6 +12,7 @@ import type { Probe } from './surface.ts'
 
 interface Actor {
   seen: Rig
+  cover: Rig | null
   mirrored: Rig | null
   used: boolean
   fresh: boolean
@@ -23,21 +24,38 @@ interface Actor {
   clock: number
 }
 
-interface Actors {
+interface Scene {
+  world: World
+  visitors: readonly Visitor[]
+  blend: number
+  dt: number
+  camera: PerspectiveCamera
+  lit: number
+  exit: number
+}
+
+export interface Actors {
   group: Group
   nearest: number
   lead: Vector3 | null
   count: number
-  exit: number
-  place(world: World, blend: number, dt: number, camera: PerspectiveCamera, lit: number): void
+  place(scene: Scene): void
   footfall(visitor: Visitor, out: Vector3): Vector3
   warm(casts: readonly Cast[], ready: () => void): void
   feet(): number[]
 }
 
-const SHOWN = new Set(['walking', 'boarding', 'barred', 'leaving'])
 const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a))
 const WATCHER_AT = new Vector3(0.2, 0, -8.2)
+
+const settingOff = (v: Visitor): number => smooth(0.2, 1, v.age)
+const standing = (v: Visitor): boolean => v.state === 'waiting' || v.state === 'unseen'
+
+function inView(v: Visitor, world: World): boolean {
+  if (world.killer) return world.killer === v
+  if (standing(v)) return v.tell !== 'stalker' && world.phase !== 'exiting' && world.phase !== 'escaped'
+  return v.state !== 'aboard' && v.state !== 'gone'
+}
 
 function glance(v: Visitor): number {
   if (v.state !== 'walking' || v.cast === 'stalker' || (isMonster(v) && v.shown > 0)) return 0
@@ -61,6 +79,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   let watcher: Rig | null = null
   let watched = 0
   let cast = 0
+  let exit = -11
 
   const take = (cast: Cast, layer: number, casts: boolean): Rig => {
     const key = `${cast}${layer}${casts}`
@@ -83,9 +102,11 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   const enlist = (v: Visitor): Actor => {
     const split = inWater(v.tell)
     const seen = take(v.cast, split ? MAIN_ONLY : 0, v.tell !== 'hollow')
+    const cover = split && v.age < 1 ? take(v.cast, MIRROR_ONLY, false) : null
     const mirrored = v.tell === 'mirror' ? take('stalker', MIRROR_ONLY, false) : null
     const actor = {
       seen,
+      cover,
       mirrored,
       used: true,
       fresh: true,
@@ -101,6 +122,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
   }
 
   const clipFor = (v: Visitor): ClipName => {
+    if (standing(v)) return 'idle'
     if (v.state === 'barred' && v.halted) return 'knock'
     if (isMimic(v) && v.state === 'walking' && v.shown > 0) return 'lunge'
     if (v.state === 'walking' && v.pause > 0 && v.velocity < v.speed * 0.45) return 'idle'
@@ -119,9 +141,11 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     const side = v.id % 2 ? 1 : -1
     const snap = smooth(0, 0.6, shown)
     const burst = shown > 0 && shown < 1 ? 1 - shown : 0
-    const early = smooth(0.2, 1, v.age)
+    const early = settingOff(v)
     const leaving = v.state === 'leaving'
-    let dark = leaving ? 0 : 1 - lit * Math.max(smooth(0.7, 1.5, v.age), smooth(-6.5, -5.5, z))
+    const hunter = v.tell === 'stalker'
+    const near = hunter ? Math.max(smooth(0.7, 1.5, v.age), smooth(-6.5, -5.5, z)) : 1
+    let dark = leaving ? 0 : 1 - lit * near
     let turn = 0
     let glow = 0
     Object.assign(warp, {
@@ -146,10 +170,10 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
 
     const disguised = isMimic(v) && shown === 0
     if (!mirror && (v.tell === 'none' || disguised)) {
-      if (v.state === 'walking' && !v.running) warp.lookYaw = wobble(t * 0.6, v.id) * 0.2
+      if ((v.state === 'walking' && !v.running) || standing(v)) warp.lookYaw = wobble(t * 0.6, v.id) * 0.2
       if (v.state === 'walking' && v.running) {
         warp.lean = v.cast === 'elder' ? 0.08 : 0.18
-        warp.scream = 0.3 + 0.12 * Math.sin(t * 9 + v.id)
+        warp.scream = (0.3 + 0.12 * Math.sin(t * 9 + v.id)) * smooth(0, 0.5, v.age)
       }
       if (leaving) warp.lookYaw = wobble(t * 0.5, v.id) * 0.35 * smooth(-1, -3, z)
       if (v.state === 'barred' && v.halted) warp.scream = 0.35 + 0.25 * Math.sin(t * 7)
@@ -169,10 +193,10 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
 
     switch (mirror ? 'stalker' : v.tell) {
       case 'neck':
-        warp.tilt = side * (0.42 * strength + 0.6 * snap)
+        warp.tilt = side * (0.42 * strength * early + 0.6 * snap)
         break
       case 'pin':
-        warp.pin = shown > 0 ? 0 : 1 - dark * 0.85
+        warp.pin = shown > 0 ? 0 : (1 - dark * 0.85) * early
         break
       case 'eyes':
         warp.ember = shown > 0 ? 0 : (1 + 0.15 * Math.sin(t * 3 + v.id)) * strength * early
@@ -206,20 +230,20 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       warp.scream = 1
       dark = 0
     }
-    let fade = smooth(0, 0.6, v.age)
-    if (leaving) fade = 1 - smooth(actors.exit - 0.4, actors.exit - 2.4, z)
+    let fade = hunter ? smooth(0, 0.6, v.age) : mirror ? early : 1
+    if (leaving) fade = 1 - smooth(exit - 0.4, exit - 2.4, z)
     if (v.state === 'boarding') fade = 1 - smooth(1.5, 2, z)
     skin.look.set(dark * 0.93, glow, turn, 0)
     skin.extra.set(mirror ? 2.2 : leaving ? 1.6 : 0.95, mirror ? 1.5 : leaving ? 0.3 : 1.3, 1, fade)
     if (leaving) skin.rim.setRGB(0.25, 0.18, 0.11)
     else skin.rim.setRGB(0.12, 0.17, 0.26).multiplyScalar(0.8 + dark * 1.6)
-    if (v.tell === 'stalker') {
+    if (hunter) {
       skin.rim.setRGB(0.2, 0.22, 0.3)
       skin.extra.z = 1.1
       warp.eyes = 0.9
     }
     if (mirror) skin.rim.setRGB(1.2, 0.15, 0.1)
-    if (v.tell === 'stalker') skin.glow.setRGB(0.75, 0.9, 1)
+    if (hunter) skin.glow.setRGB(0.75, 0.9, 1)
     else skin.glow.setRGB(1, 0.12, 0.05)
     probe([x, 0.5, z], skin.low)
     probe([x, 1.5, z], skin.high)
@@ -227,10 +251,9 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       for (const cube of [skin.low, skin.high]) cube.forEach((c, i) => c.addScaledVector(fill, i === 4 ? 1.6 : 0.6))
   }
 
-  const shade = (rig: Rig, x: number, z: number, yaw: number): void => {
+  const shade = (rig: Rig, x: number, z: number, yaw: number, fade = rig.skin.extra.w): void => {
     const slots = light.casters.value
     if (cast + 3 > CASTERS) return
-    const fade = rig.skin.extra.w
     slots[cast++].set(x, z, 0.4, 0.32 * fade)
     const bx = Math.sin(yaw) * 0.07
     const bz = Math.cos(yaw) * 0.07
@@ -240,8 +263,9 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     }
   }
 
-  const watch = (world: World, t: number): void => {
-    if (world.phase === 'title') watched = 1
+  const watch = (world: World, t: number, front: boolean): void => {
+    if (!front) watched = 0
+    else if (world.phase === 'title') watched = 1
     else if (firstRide(world) && watched > 0) watched = 1 - smooth(0.45, 0.65, travelShare(world))
     else watched = 0
     if (watched <= 0) {
@@ -280,7 +304,6 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
     nearest: 8,
     lead: null,
     count: 0,
-    exit: -11,
     feet() {
       const first = live.values().next().value
       if (!first) return []
@@ -310,7 +333,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       })
       return out.copy(index % 2 ? right : left).setY(0)
     },
-    place(world, blend, dt, camera, lit) {
+    place({ world, visitors, blend, dt, camera, lit, exit: end }) {
       const t = light.time.value
       strength = mix(1.2, 0.9, clamp(world.index / Math.max(1, world.stops.length - 1)))
       actors.nearest = 8
@@ -318,12 +341,13 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       actors.count = 0
       for (const c of light.casters.value) c.w = 0
       cast = 0
-      watch(world, t)
+      exit = end
+      watch(world, t, visitors === world.visitors)
       for (const actor of live.values()) actor.used = false
 
-      for (const v of world.visitors) {
+      for (const v of visitors) {
         const killer = world.killer === v
-        if (world.killer ? !killer : !SHOWN.has(v.state)) continue
+        if (!inView(v, world)) continue
         const actor = live.get(v.id) ?? enlist(v)
         actor.used = true
         const x = mix(v.lastX, v.x, blend)
@@ -374,14 +398,19 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
           !looking && human && (v.state === 'boarding' || (v.state === 'walking' && !v.running && z > -3.5))
         if (clip === 'lunge') actor.lunge += dt
         const quick = v.running || v.pause > 0 ? 9 : 5
-        for (const r of [rig, actor.mirrored]) {
+        const told = settingOff(v)
+        if (told >= 1) {
+          give(actor.cover)
+          actor.cover = null
+        }
+        for (const r of [rig, actor.cover, actor.mirrored]) {
           if (!r) continue
           const mirror = r === actor.mirrored
           drive(r, mirror && clip === 'walk' ? 'creep' : clip, actor, dt)
           r.root.position.set(x, 0, z)
           r.root.rotation.set(0, yaw, 0)
           dress(r, v, x, z, t, lit, mirror)
-          if (!mirror) {
+          if (r === rig) {
             const toEye = clamp(angle(Math.atan2(camera.position.x - x, camera.position.z - z) - yaw), -0.9, 0.9)
             const gaze = watching ? toEye * 0.7 : r.warp.lookYaw
             const ease = (from: number, to: number, rate: number): number =>
@@ -390,15 +419,18 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
             actor.nod = ease(actor.nod, watching ? 0.08 : 0, 5)
             actor.chest = ease(actor.chest, r.warp.chest, quick * 0.8)
             actor.lean = ease(actor.lean, r.warp.lean, 5)
+          }
+          if (!mirror) {
             r.warp.lookYaw = actor.gaze
             r.warp.lookPitch = actor.nod
             r.warp.chest = actor.chest
             r.warp.lean = actor.lean
           }
+          if (r === actor.cover) r.skin.extra.w *= 1 - told
           r.pose(stride, actor.clock, actor.lunge)
         }
         actor.fresh = false
-        if (v.tell !== 'hollow') shade(rig, x, z, yaw)
+        shade(rig, x, z, yaw, v.tell === 'hollow' ? 1 - told : undefined)
         actors.count++
         const gap = camera.position.z - z
         if ((v.state === 'walking' || v.state === 'barred') && (!actors.lead || gap < actors.nearest)) {
@@ -409,6 +441,7 @@ export function createActors(make: Maker, light: Light, probe: Probe): Actors {
       for (const [id, actor] of live)
         if (!actor.used) {
           give(actor.seen)
+          give(actor.cover)
           give(actor.mirrored)
           live.delete(id)
         }

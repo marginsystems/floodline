@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { seek } from '../src/debug.ts'
 import { pilot } from '../src/sim/pilot.ts'
 import {
   arrival,
@@ -86,11 +87,7 @@ test('a mimic walks like anyone else and is inside a split second after it trans
     const world = createWorld(3, gaits)
     const mimics = world.stops.flatMap((stop, i) => (stop.visitors.some(isMimic) ? [i] : []))
     for (const index of mimics) {
-      world.index = index
-      world.phase = 'travel'
-      world.clock = 0
-      world.killer = null
-      world.door = 0
+      seek(world, index)
       until(
         world,
         (now) => now.phase === 'open',
@@ -172,9 +169,7 @@ function trapped(world: World, ahead: number): void {
       stop.visitors.some(isMimic) && stop.visitors.findIndex(isMimic) === ahead && ahead < stop.visitors.length - 1,
   )
   assert.ok(index >= 0)
-  world.index = index
-  world.phase = 'travel'
-  world.clock = 0
+  seek(world, index)
   until(world, (now) => now.phase === 'open')
 }
 

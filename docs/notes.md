@@ -14,7 +14,7 @@ A ride has 14 stops and 14 residents. It starts on floor 15 and every stop is ex
 
 Each floor sends one to three different visitors in a line, 2.6 to 3 s apart. The gap is the same whoever follows, so it gives nothing away. A mimic can stand anywhere in the line, so the place in line gives nothing away. Shutting the doors ends the floor for everyone still outside, and residents behind a mimic are stranded. Three groups on a ride hold a mimic. Their places are drawn together so that exactly two residents are stranded on every ride, which keeps 12 of the 14 in reach and scores comparable between rides.
 
-Each character walks at the speed its clip was captured at on the first floor, rising to 1.1 times that on the last. The starting point is chosen so the walk takes 6.4 s early on, 5.6 s later and 7.5 s on the floor that teaches a sign, but never farther than 11 m. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
+Each character walks at the speed its clip was captured at on the first floor, rising to 1.1 times that on the last. The starting point is chosen so the walk takes 6.4 s early on, 5.6 s later and 7.5 s on the floor that teaches a sign, but never farther than 11 m. People who follow someone start at least 0.9 m behind them, so the last of three can stand up to 13.5 m away. The doors take 0.32 s to shut, but the outcome is decided at the moment of the press: whoever has not crossed the sill, 0.3 m outside, stays outside.
 
 A press while the doors are still opening shuts them at once from where they stand.
 
@@ -26,7 +26,11 @@ When nobody is left to come, the doors shut by themselves after 1.1 s, or after 
 
 ## Between floors
 
-The ride down one floor takes 2.6 s. `src/sim/descent.ts` eases the speed up over the first third, holds it and eases it down again, which peaks near 1.8 m/s. The first ride of a run waits 0.8 s so that the camera is back inside the cabin and the doors are shut. A retry rides down into the same floor again. Whoever was shut out stays on the floor above and rides up with it. Visitors of the next floor start only when the elevator stops, so the ride adds no time to an encounter.
+The ride down one floor takes 2.6 s. `src/sim/descent.ts` eases the speed up over the first third, holds it and eases it down again, which peaks near 1.8 m/s. The first ride of a run waits 0.8 s so that the camera is back inside the cabin and the doors are shut. A retry rides down into the same floor again. Whoever was shut out stays on the floor above and rides up with it, also those who had not set off yet.
+
+The visitors of the next floor already stand there while it rises, as dark figures that breathe and look around. `world.coming` holds them during the ride, and on arrival the same objects become `world.visitors`. Nobody moves before the elevator stops, so the ride adds no time to an encounter. In a group each person stands at least 0.9 m behind the one in front and sets off at least 0.5 s later. Everyone speeds up evenly from a standstill over 0.7 s, starting in the middle of a step, and `exposure` in `src/sim/route.ts` counts the time that costs. No sign shows while its owner waits: the glow, the tilt, the pin and the wrong reflection grow over the first second of the walk, and until then a mimic with a reflection sign has the plain reflection of a resident. The stalker is the exception. It stays hidden until it runs, so a chase and a blackout keep their surprise.
+
+`src/view/stage.ts` keeps two sets of characters, one for each floor in view, with their own light and height. On arrival the sets swap, so every figure keeps its skeleton and its pose. The shadow maps hold only the floor at the doors.
 
 At load `src/view/surface.ts` sorts the triangles of each baked set by depth. What lies on the cabin side of the doors stays put, what lies outside moves, and the outer shell that spans both is dropped. The front plates and the lintel of the doorway are hidden only while the elevator moves. The door windows hide that switch. Two copies of the corridor share geometry and textures, and each has its own light, mood and puddle. The cabin and the characters copy the light of the floor they belong to.
 
@@ -36,7 +40,7 @@ Floors are 3.2 m apart, and 3.9 m above the taller lobby. While moving, the open
 
 The door windows are 0.4 by 1.54 m, more than twice their first area, and their middles stay where people stop to knock. The single planar reflection follows the upper floor until it is 0.2 m below the eye and then the lower one. The other floor is left out of that pass.
 
-The next floor arrives with its lamps at about half strength, so that its shape reads on the way up. They come fully on as before, and characters still start as silhouettes. A blackout floor stays dark. The floor numbers on the panel and in the corner roll upward with the building.
+The next floor arrives with its lamps at about half strength, so that its shape reads on the way up. They come fully on after the doors open, and characters start as silhouettes. A blackout floor stays dark. The floor numbers on the panel and in the corner roll upward with the building.
 
 ## Signs
 
@@ -81,7 +85,7 @@ Every locomotion clip starts on the left foot, so one phase drives all of them a
 
 The tells bend the skeleton after the mixer has posed it. The mixer skips writing a value that did not change, so `src/view/rig.ts` keeps the animated pose aside and restores it before each update. Without that, the bends would add up frame after frame.
 
-A boarding resident walks past the camera to the side and fades only in the last half metre, behind the usual view. Characters stay dark silhouettes for about the first second, until the corridor lamps come on.
+A boarding resident walks past the camera to the side and fades only in the last half metre, behind the usual view. Characters stay dark silhouettes until the corridor lamps come on, about a second after the first one sets off.
 
 Runners lean forward and glance back over the shoulder on the stalker's side. The turn is shared between the chest, neck and head, and is smaller for the old man so that his cane stays near the floor. The stalker leans further and reaches out while it runs.
 

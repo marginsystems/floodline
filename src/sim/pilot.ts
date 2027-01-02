@@ -3,7 +3,7 @@ import type { Visitor, World } from './types.ts'
 
 function eta(visitor: Visitor): number {
   const wait = Math.max(0, visitor.pause - visitor.paused)
-  const speed = visitor.pause > 0 && visitor.shown === 0 ? visitor.speed : visitor.velocity
+  const speed = visitor.shown === 0 ? visitor.speed : visitor.velocity
   const goal = isMimic(visitor) ? visitor.revealAt : SILL_Z
   return Math.max(0, -visitor.age) + wait + (goal - visitor.z) / Math.max(0.1, speed)
 }
