@@ -10,7 +10,7 @@ Bodies, faces, textures and the Rocketbox clips come from the [Microsoft Rocketb
 
 Motion capture from the [100STYLE dataset](https://doi.org/10.5281/zenodo.8127870) by Ian Mason, Sebastian Starke and Taku Komura, "Real-Time Style Modelling of Human Locomotion via Feature-Wise Transformations and Local Motion Phases" (2022), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Takes used: BentForward, Depressed, DragRightLeg, HandsInPockets, Heavyset, LeanBack, LimpLeft, LimpRight, Morris, Old, Robot, Rushed, Stiff, WalkingStickRight, Zombie. They were cut to single strides, retargeted, retimed and edited.
 
-The motion at the elevator doors and of the jump scare (`src/generated/moves.json`) was generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo). Its SOMA models are published under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
+All walks and runs (`src/generated/walks.json`), the motion at the elevator doors and the jump scare (`src/generated/moves.json`) were generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo). Its SOMA models are published under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
 
 Props, their textures, the hoodie pocket, the stalker's hair and rags, the dread textures and the authored clips were made for this game by `tools/people/`. Bodies and textures were converted, recoloured and given new roughness and face shapes. See `docs/people.md`.
 

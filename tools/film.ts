@@ -48,7 +48,7 @@ const cue = (page: Page, c: Cue): Promise<void> =>
       for (let i = 0; i < 1500 && !reached(); i++) hook.advance(1 / 60)
       if (!reached()) throw Error(`never ${c.moment}`)
     }
-    if (c.do === 'press') hook.press()
+    if (c.do === 'press') hook.press(c.side)
     if (c.do === 'strike') hook.strike()
     if (c.do === 'auto') hook.auto(c.on)
   }, c)

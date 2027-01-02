@@ -1,7 +1,7 @@
 import type { Angle, Staging } from '../src/debug.ts'
 import { LANDED, PRY } from '../src/sim/assail.ts'
 import { TRAVEL_TIME } from '../src/sim/descent.ts'
-import type { Cast } from '../src/sim/types.ts'
+import type { Cast, Side } from '../src/sim/types.ts'
 import { HELD_TIME } from '../src/sim/world.ts'
 
 export type Moment = 'caught' | 'changed' | 'halted' | 'travel'
@@ -13,7 +13,7 @@ export type Cue =
   | { do: 'wait'; seconds: number }
   | { do: 'until'; moment: Moment }
   | { do: 'listen' }
-  | { do: 'press' }
+  | { do: 'press'; side?: Side }
   | { do: 'strike' }
   | { do: 'auto'; on: boolean }
 
@@ -47,6 +47,9 @@ const wait = (seconds: number): Cue => ({ do: 'wait', seconds })
 const until = (moment: Moment): Cue => ({ do: 'until', moment })
 const press = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'press' } })
 const strike = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'strike' } })
+
+const WRONG_PRESS = beats(7) - 0.27
+const SWAPPER: Staging = { tell: 'neck', cast: 'guard', start: -8, z: -7.8, stop: 7, swap: true }
 
 const face = (cast: Cast, stop: number): Shot => ({
   name: cast,
@@ -87,30 +90,33 @@ export const SHOTS: readonly Shot[] = [
     setup: [skip(10), wait(TRAVEL_TIME + 0.9)],
     cues: [strike(0.9)],
     angle: { from: [0.5, 0.95, -0.5], to: [0.42, 0.98, -0.8], look: [-0.05, 1.12, -6.5], fov: 34 },
-    caption: { text: 'Some of them are still human.', at: [0.1, 2] },
+    caption: { text: 'They come out of the rooms.', at: [0.1, 2] },
   },
   {
     name: 'rescue',
     seconds: beats(4),
     hit: true,
-    setup: [stage({ tell: 'none', cast: 'courier', start: -6.6, z: -3.1, stop: 2 })],
-    caption: { text: 'Wait, and they step inside.', at: [0.1, 2] },
+    bare: true,
+    setup: [stage({ tell: 'none', cast: 'courier', start: -6.6, z: -4.1, stop: 2 })],
+    angle: { from: [0.34, 1.22, 0.75], to: [0.26, 1.24, 0.6], look: [0, 1.08, -2.4], fov: 34 },
+    caption: { text: 'Some of them are still human.', at: [0.1, 2] },
+  },
+  {
+    name: 'neck',
+    seconds: beats(4),
+    hit: true,
+    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.9, stop: 6, mood: 'cold' })],
+    cues: [press(beats(2) - 0.17)],
+    caption: { text: 'One button shuts the doors.', at: [0.1, 2] },
   },
   {
     name: 'mirror',
     seconds: beats(4),
     hit: true,
     bare: true,
-    setup: [stage({ tell: 'mirror', cast: 'guard', start: -7.4, z: -5, stop: 5 })],
+    setup: [stage({ tell: 'mirror', cast: 'elder', start: -7.4, z: -4.6, stop: 5 })],
     angle: { from: [0.35, 0.85, 0.3], to: [0.1, 0.75, -0.1], look: [0.05, -0.25, -3.1], fov: 42 },
-    caption: { text: 'Check the reflection.', at: [0.1, 2] },
-  },
-  {
-    name: 'neck',
-    seconds: beats(4),
-    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.9, stop: 6, mood: 'cold' })],
-    cues: [press(beats(2) - 0.17)],
-    caption: { text: 'One button shuts the doors.', at: [0.1, 2] },
+    caption: { text: 'Look before you press.', at: [0.1, 2] },
   },
   {
     name: 'ambush',
@@ -133,21 +139,31 @@ export const SHOTS: readonly Shot[] = [
     angle: { from: [0.3, 1.73, 0.62], to: [0.3, 1.73, 0.55], look: [0.31, 1.73, -0.2], fov: 40 },
   },
   {
-    name: 'pry',
-    seconds: beats(8),
+    name: 'swap',
+    seconds: beats(7),
+    hit: true,
+    bare: true,
+    setup: [stage(SWAPPER)],
+    cues: [{ at: WRONG_PRESS, cue: { do: 'press', side: 'right' } }],
+    angle: { from: [0.3, 1.5, 1.45], to: [0.4, 1.38, 1.15], look: [0.5, 1.22, -0.6], fov: 46 },
+    caption: { text: 'One of them switches the buttons.', at: [0.5, 2.9] },
+  },
+  {
+    name: 'fooled',
+    seconds: beats(1),
     hit: true,
     bare: true,
     setup: [
-      stage({ tell: 'neck', cast: 'worker', start: -6.5, z: -3.6, stop: 7, pry: true }),
-      { do: 'press' },
+      stage(SWAPPER),
+      wait(WRONG_PRESS),
+      { do: 'press', side: 'right' },
       { do: 'listen' },
-      wait(LANDED),
+      until('caught'),
+      wait(0.1),
     ],
-    angle: { from: [0.1, 1.52, 1.15], to: [0.04, 1.5, 0.85], look: [0.02, 1.42, -0.4], fov: 46 },
-    caption: { text: "Sometimes they don't let go.", at: [0.45, 2.7] },
   },
-  face('guard', 7),
-  lunge('guard', 7, 1.6),
+  face('worker', 7),
+  lunge('worker', 7, 1.56),
   face('elder', 9),
   lunge('elder', 9, 1.56),
   face('clerk', 10),
@@ -180,9 +196,10 @@ export const SHOTS: readonly Shot[] = [
     bare: true,
     fadeIn: 0.9,
     setup: [
-      stage({ tell: 'pin', cast: 'lady', start: -8, z: -6.02, stop: 11, mood: 'blackout', pause: 9, lane: 0 }),
+      stage({ tell: 'pin', cast: 'lady', start: -6.3, z: -4.32, stop: 11, mood: 'blackout', pause: 9, lane: 0 }),
       wait(0.6),
     ],
+    cues: [strike(1.9)],
     voice: { text: 'Please... let me in.', at: [0.9, 2.9] },
   },
   {
