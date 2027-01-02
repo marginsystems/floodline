@@ -100,6 +100,21 @@ try {
   if (wants('cast')) {
     for (const cast of PEOPLE) await pose(page, `cast-${cast}`, { tell: 'none', z: -2.6, cast, mood: 'calm' }, 200)
   }
+  if (only.includes('faces')) {
+    for (const cast of [...PEOPLE, 'stalker' as const]) {
+      const alone = cast === 'stalker'
+      const who = alone ? { tell: 'stalker' as const, alone } : { tell: 'pin' as const, cast }
+      await stage(page, { ...who, z: -2.2, mood: 'calm', stop: 6 })
+      await page.evaluate(() => window.floodline?.press())
+      await until(page, 'shut')
+      await advance(page, 1.2)
+      await shot(page, `glass-${cast}`, 60)
+      await stage(page, { ...who, z: -0.4, mood: 'calm', stop: 6 })
+      await until(page, 'caught')
+      await advance(page, 0.5)
+      await shot(page, `bite-${cast}`, 60)
+    }
+  }
   if (wants('moods')) {
     const moods: Mood[] = ['calm', 'cold', 'alarm', 'dark', 'blackout']
     for (const mood of moods) await pose(page, `mood-${mood}`, { tell: 'none', z: -4, cast: 'lady', mood }, 300)

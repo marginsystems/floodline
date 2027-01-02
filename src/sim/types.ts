@@ -59,9 +59,11 @@ export interface Visitor extends Plan {
   state: VisitorState
   since: number
   fromX: number
+  fromZ: number
   along: number
   halted: boolean
   paused: number
+  prying: boolean
 }
 
 export interface World {
@@ -90,6 +92,7 @@ export interface World {
   idle: number
   nextId: number
   snag: number
+  pries: readonly number[]
 }
 
 export type SimEvent =
@@ -100,6 +103,10 @@ export type SimEvent =
   | { type: 'reveal'; visitor: Visitor }
   | { type: 'board'; visitor: Visitor }
   | { type: 'close' }
+  | { type: 'snap'; visitor: Visitor }
+  | { type: 'pry'; visitor: Visitor }
+  | { type: 'heave'; strength: number }
+  | { type: 'slam'; visitor: Visitor }
   | { type: 'shut'; monsters: number; people: number; stranded: number; bonus: number }
   | { type: 'pound'; visitor: Visitor }
   | { type: 'knock'; visitor: Visitor }

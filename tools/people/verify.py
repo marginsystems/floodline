@@ -190,15 +190,29 @@ def one(cid, info):
             check(len(c['hits']) > 0, f'{cid}: no knock hits')
     face = os.path.join(OUT, f'{cid}_face.webp')
     check(os.path.exists(face) and Image.open(face).size == (192, 240), f'{cid}: portrait')
-    if 'make' not in cast.CAST[cid]:
-        check(os.path.exists(os.path.join(OUT, f'{cid}_dread.webp')), f'{cid}: dread texture')
     print(f'{cid:8s} {f.size / 1e6:.2f} MB  ' + '  '.join(row))
     return f.size
+
+
+def dread(ids):
+    seen = {}
+    for cid in ids:
+        path = os.path.join(OUT, f'{cid}_dread.webp')
+        check(os.path.exists(path), f'{cid}: dread texture missing')
+        if not os.path.exists(path):
+            continue
+        with Image.open(path) as img:
+            check(img.size == (1024, 1024), f'{cid}: dread texture is {img.size}')
+            small = np.asarray(img.convert('RGB').resize((128, 128))).astype(float)
+        for other, own in seen.items():
+            check(np.abs(small - own).mean() > 12, f'{cid} and {other} share a monster face')
+        seen[cid] = small
 
 
 def main():
     meta = json.load(open(META))
     check(set(meta) == set(cast.CAST), f'people.json lists {sorted(meta)}')
+    dread(cast.CAST)
     check(os.path.exists(os.path.join(OUT, 'LICENSE-rocketbox.txt')), 'licence missing')
     for cid in meta:
         one(cid, meta[cid])

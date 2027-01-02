@@ -311,7 +311,8 @@ export function createHud(): Hud {
         case 'leave':
           card.classList.remove('shown')
           voice.clear(clock(world) + 0.6)
-          if (world.index === world.stops.length - 1) say(world, 'One more floor.', 2.2)
+          if (world.index === world.stops.length - 1 && !world.pries.includes(world.index))
+            say(world, 'One more floor.', 2.2)
           break
         case 'arrive':
           pending = event.stop.hint
@@ -349,6 +350,10 @@ export function createHud(): Hud {
               event.stranded > 1 ? 'No way to reach the ones behind it.' : 'No way to reach the one behind it.',
               2.6,
             )
+          break
+        case 'pry':
+          awards.clear(clock(world))
+          voice.clear(clock(world))
           break
         case 'caught':
           caption.hush(clock(world))

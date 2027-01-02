@@ -36,9 +36,10 @@ test('every character ships a rig with all six clips', () => {
   }
 })
 
-test('every resident has a portrait and a horror face', () => {
+test('every resident has a portrait and every character a horror face', () => {
+  for (const name of cast) assert.ok(statSync(join(root, `public/people/${name}_dread.webp`)).size > 500)
   for (const name of PEOPLE) {
-    for (const end of ['face', 'dread']) assert.ok(statSync(join(root, `public/people/${name}_${end}.webp`)).size > 500)
+    assert.ok(statSync(join(root, `public/people/${name}_face.webp`)).size > 500)
     assert.ok(gltf(name).materials.some((m) => m.name?.endsWith('_head')))
   }
 })

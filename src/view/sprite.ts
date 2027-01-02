@@ -226,6 +226,8 @@ export async function loadSprites(): Promise<(light: Light) => Maker> {
       footAt: (left, out) =>
         out.set(root.position.x + (left ? 0.1 : -0.1), root.parent?.position.y ?? 0, root.position.z),
       palm: () => undefined,
+      grip: () => undefined,
+      stare: () => undefined,
       carry: () => undefined,
       pose(phase) {
         const weight = (name: (typeof CLIPS)[number]): number => blend.weights.get(name) ?? 0

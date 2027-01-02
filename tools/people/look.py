@@ -197,7 +197,7 @@ def head_maps(body, files, reg, seed=2, k=0.8):
     col = col * shade[..., None]
     col = col * (1 - inner[..., None] * 0.5) + inner[..., None] * 0.5 * col * np.array([1.0, 0.75, 0.7])
     ao = 1 - inner * (0.45 + 0.45 * depth)
-    return dict(color=col, normal=n, rough=np.clip(rough, 0.1, 0.95), metal=np.zeros_like(rough), raw=c, ao=ao)
+    return dict(color=col, normal=n, rough=np.clip(rough, 0.1, 0.95), metal=np.zeros_like(rough), ao=ao)
 
 
 def hair_maps(files, k=0.8):
@@ -244,105 +244,3 @@ def skin_mask(c, reg, body):
     k = np.maximum(sstep(0.16, 0.07, dc), sstep(0.4, 0.7, warm) * sstep(0.3, 0.2, dc) * reddish) * sstep(0.22, 0.5, dl)
     k = ndimage.gaussian_filter(k, 3)
     return k, ref
-
-
-def dread(body, maps, reg, seed=3):
-    c = maps['raw']
-    up = lambda a: tex.resize(np.asarray(a, np.float32), SIZE)
-    P = reg['P']
-    E = face.eyes(body)
-    mouth = reg['mouth']
-    skin, ref = skin_mask(c, reg, body)
-    eye, inner = up(reg['eye']), up(reg['inner'])
-    front = sstep(-0.01, 0.06, P[..., 2] - body.marks['Head'][2])
-    nz = noise3(P, 0.035, seed, 4)
-    nz2 = noise3(P, 0.01, seed + 7, 3)
-    sock = np.zeros(P.shape[:2], np.float32)
-    deep = np.zeros_like(sock)
-    bag = np.zeros_like(sock)
-    for e in E:
-        sock = np.maximum(sock, gauss(P, e + [0, -0.005, 0.01], [0.027, 0.022, 0.05]))
-        deep = np.maximum(deep, gauss(P, e + [0, -0.002, 0.012], [0.018, 0.012, 0.04]))
-        bag = np.maximum(bag, gauss(P, e + [0, -0.02, 0.01], [0.02, 0.012, 0.04]))
-    cheek = np.zeros_like(sock)
-    temple = np.zeros_like(sock)
-    for sg in (1, -1):
-        cheek = np.maximum(cheek, gauss(P, mouth + [0.047 * sg, 0.015, -0.025], [0.018, 0.024, 0.04]))
-        temple = np.maximum(temple, gauss(P, E[0] * [sg, 1, 1] + [0.035 * sg, 0.02, -0.03], [0.02, 0.025, 0.03]))
-    half = abs(body.marks['LMouthCorner'][0])
-    lips = np.exp(-((P[..., 0] / (half * 1.05)) ** 4 + ((P[..., 1] - mouth[1]) / 0.011) ** 2 + ((P[..., 2] - mouth[2]) / 0.03) ** 2))
-    around = gauss(P, mouth + [0, -0.004, 0], [half * 1.5, 0.024, 0.04])
-    below = mouth[1] - P[..., 1]
-    rng = np.random.default_rng(seed)
-    drip = np.zeros_like(sock)
-    for _ in range(2):
-        x0 = rng.uniform(-0.8, 0.8) * half
-        L = rng.uniform(0.015, 0.04)
-        wob = x0 + 0.003 * np.sin(below * 90 + x0 * 300)
-        wd = 0.0035 * (1 - 0.6 * np.clip(below / L, 0, 1))
-        drip = np.maximum(drip, np.exp(-((P[..., 0] - wob) / wd) ** 2) * sstep(-0.004, 0.004, below) * sstep(L, L * 0.6, below))
-    drip *= front
-    sock, deep, bag, cheek, temple, lips, around, drip, nz, nz2, front = map(
-        up, (sock, deep, bag, cheek, temple, lips, around, drip, nz, nz2, front))
-    sock = np.clip(sock * (1 + 0.3 * nz), 0, 1)
-
-    l = lum(c)
-    lref = float(lum(ref))
-    rel = np.clip(l / lref, 0, 1.6)
-    tone = np.clip(0.45 + 0.75 * lref, 0.62, 0.95)
-    pallor = np.array([0.52, 0.57, 0.51], np.float32) * tone
-    base = pallor * (0.92 * rel[..., None] ** 1.2)
-    base = base * (1 + 0.07 * nz[..., None])
-    mottle = sstep(-0.5, 2.5, nz2 * 0.6 + nz * 0.8)[..., None]
-    base = base * (1 - 0.18 * mottle) + mottle * np.array([0.015, -0.005, 0.02])
-    face_zone = np.clip(front * 1.2, 0, 1) * sstep(0.25, 0.5, rel)
-    chroma = c / (c.sum(-1, keepdims=True) + 1e-3)
-    flesh = sstep(0.02, 0.06, chroma[..., 0] - chroma[..., 1]) * sstep(0.04, 0.1, chroma[..., 0] - chroma[..., 2]) * sstep(0.45, 0.7, rel)
-    keep = np.maximum.reduce([skin, flesh, face_zone * np.clip(sock * 2 + around * 2 + 0.0, 0, 1)])
-    keep = ndimage.gaussian_filter(keep, 2)[..., None]
-    other = sat(c, 0.45) * 0.72
-    out = other * (1 - keep) + base * keep
-
-    seeds = []
-    for i, e in enumerate(E):
-        sg = 1 if i == 0 else -1
-        cx, cy = to_px(reg, e + [0, 0, 0.012])
-        for ang in (-2.4, -1.7, -1.1, -0.4, 0.3, 1.0, 1.6):
-            a = ang + rng.normal(0, 0.15)
-            off = np.array([np.cos(a) * 0.02 * sg, np.sin(a) * 0.016, 0.012])
-            x, y = to_px(reg, e + off)
-            seeds.append((x, y, np.arctan2(y - cy, x - cx)))
-        x, y = to_px(reg, e + [0.042 * sg, 0.025, -0.035])
-        seeds += [(x, y, -np.pi / 2 - 0.6 * sg), (x, y + 10, np.pi / 2 + 0.3 * sg), (x, y, -np.pi / 2 + 0.4 * sg)]
-        for q in range(3):
-            x, y = to_px(reg, mouth + [(0.03 + 0.012 * q) * sg, -0.1, -0.05 - 0.01 * q])
-            seeds.append((x, y, -np.pi / 2 + rng.normal(0, 0.35)))
-        x, y = to_px(reg, mouth + [half * sg, -0.004, -0.01])
-        seeds.append((x, y, 0.5 if sg > 0 else np.pi - 0.5))
-    v = tex.veins(c.shape, seeds, seed, length=95, width=2.4, wander=0.5, branch=0.08)
-    fine = tex.veins(c.shape, seeds[::2], seed + 9, length=60, width=1.3, count=2, wander=0.7, branch=0.1)
-    v = np.maximum(v, fine * 0.6)
-    halo = np.clip(ndimage.gaussian_filter(v, 5) * 3, 0, 1)
-    vm = keep[..., 0]
-    out = out * (1 - 0.35 * (halo * vm)[..., None]) + (halo * vm)[..., None] * np.array([0.0, 0.0, 0.02])
-    vv = (v * vm * 0.8)[..., None]
-    out = out * (1 - vv) + vv * np.array([0.03, 0.03, 0.045])
-
-    dark = np.array([0.06, 0.045, 0.055], np.float32)
-    sh = (np.clip(sock * 1.2, 0, 0.9) * front)[..., None]
-    out = out * (1 - sh) + dark * sh * (0.5 + 0.7 * rel[..., None])
-    out = out * (1 - 0.55 * (deep * front)[..., None])
-    out = out * (1 - (0.3 * bag * front)[..., None])
-    out = out * (1 - (0.32 * cheek + 0.28 * temple)[..., None] * keep)
-    out = out * (1 - 0.35 * (around * front)[..., None])
-    lipc = np.array([0.08, 0.045, 0.055], np.float32)
-    lm = (np.clip(lips * 1.4, 0, 0.93) * front)[..., None]
-    out = out * (1 - lm) + lipc * lm * (0.5 + rel[..., None])
-    dm = (drip * 0.6)[..., None]
-    out = out * (1 - dm) + np.array([0.07, 0.025, 0.025]) * dm
-    out = out * (1 - inner[..., None]) + (maps['color'] * np.array([0.6, 0.45, 0.4])) * inner[..., None]
-    el = lum(c)[..., None]
-    white = sstep(0.35, 0.6, el)
-    eyec = white * np.array([0.62, 0.58, 0.45]) * el + (1 - white) * c * np.array([0.55, 0.3, 0.25])
-    out = out * (1 - eye[..., None]) + eyec * 0.8 * eye[..., None]
-    return np.clip(out, 0, 1)

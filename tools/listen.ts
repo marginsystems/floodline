@@ -20,10 +20,13 @@ interface Level {
 
 const FRAMES = 15
 const calm = { mood: 'calm', played: true } as const
-const SCENES: readonly Scene[] = [
+const only = process.argv[3]?.split(',')
+const EVERY: readonly Scene[] = [
   { name: 'ride', seconds: 6, press: 0.2, staging: { ...calm, tell: 'none', cast: 'clerk', z: -2, start: -3 } },
   { name: 'resident', seconds: 6, staging: { ...calm, tell: 'none', cast: 'courier', z: -6, start: -7 } },
   { name: 'mimic', seconds: 5, press: 0.6, staging: { ...calm, tell: 'eyes', cast: 'nurse', z: -3, start: -6 } },
+  { name: 'snap', seconds: 4, press: 1, staging: { ...calm, tell: 'neck', cast: 'guard', z: -6, start: -8 } },
+  { name: 'pry', seconds: 7, press: 0.6, staging: { ...calm, tell: 'neck', cast: 'worker', z: -5, pry: true } },
   { name: 'stranded', seconds: 5, press: 0.6, staging: { ...calm, tell: 'none', cast: 'elder', z: -2.5, start: -5 } },
   { name: 'caught', seconds: 4, staging: { ...calm, tell: 'pin', cast: 'lady', z: -1.5, start: -6 } },
   {
@@ -41,6 +44,7 @@ const SCENES: readonly Scene[] = [
   { name: 'stuck', seconds: 8.5, snag: true },
   { name: 'morning', seconds: 14 },
 ]
+const SCENES = EVERY.filter(({ name }) => !only || only.includes(name))
 
 const out = process.argv[2] ?? 'shots/sound'
 const ffmpeg = process.env.FFMPEG ?? 'ffmpeg'

@@ -2,6 +2,7 @@ import { Color, Group, Scene, Vector3 } from 'three'
 import type { Angle } from '../debug.ts'
 import { approach, hash, mix, smooth } from '../math.ts'
 import { isPhone } from '../phone.ts'
+import { straining } from '../sim/assail.ts'
 import { glide, sinceSnag, SNAG, targetFloor, travelShare, travelSpeed } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
 import type { SimEvent, World } from '../sim/types.ts'
@@ -351,7 +352,22 @@ export async function createStage(
           break
         case 'shut':
           director.jolt(0.5)
-          rattle = 0.6
+          rattle = Math.max(rattle, 0.6)
+          break
+        case 'snap':
+          stutter = 0.3
+          director.jolt(0.8)
+          director.kick(-7)
+          break
+        case 'heave':
+          director.jolt(0.6 + event.strength * 0.8)
+          director.kick(-1.5 - event.strength * 2)
+          rattle = 0.8 + event.strength * 0.5
+          break
+        case 'slam':
+          director.jolt(1.5)
+          director.kick(5)
+          rattle = 1.6
           break
         case 'pound':
           director.jolt(1.2)
@@ -439,7 +455,7 @@ export async function createStage(
       let cabinLevel = below ? mix(here.look.cabin, below.look.cabin, fallen) : here.look.cabin
       if (moving) cabinLevel *= 1 - travelSpeed(world, clock) * (0.08 + 0.05 * Math.sin(t * 9))
       if (since >= 0) cabinLevel *= snagLight(since)
-      else if (rattle > 0.7) cabinLevel = hash(t * 25) > 0.4 ? 1 : 0.35
+      else if (rattle > 0.7) cabinLevel *= hash(t * 9) > 0.4 ? 1 : 0.6
       if (caught) cabinLevel = world.clock < 0.1 ? 0.04 : hash(t * 9) > 0.35 ? 1.2 : 0.5
       light.cabinGain.value = cabinLevel
       const beam = blackout ? 1.5 : 0.6 * (0.3 + 0.7 * here.power)
@@ -447,7 +463,7 @@ export async function createStage(
       if (below) below.finish.light.beam.value = 0
 
       const threat = world.visitors.some((v) => v.state === 'walking' && isMonster(v) && v.shown > 0)
-      const scared = threat || stuck(since)
+      const scared = threat || stuck(since) || straining(world.visitors) >= 0
       dread = approach(dread, caught ? 1 : scared ? 0.55 : 0, scared || caught ? 6 : 2, dt)
       rattle = rattle < 0.01 ? 0 : approach(rattle, 0, 2.2, dt)
       pressed = approach(pressed, 0, 8, dt)

@@ -66,7 +66,29 @@ export function swallowed(clock: number): number {
 }
 
 export function gapToLens(clock: number): number {
-  return mix(mix(0.5, 0.36, smooth(0.25, 0.9, clock)), MOUTH_DEPTH + 0.01, swallowed(clock))
+  const closer = mix(mix(0.62, 0.45, smooth(SEEN_AT, SEEN_AT + 0.08, clock)), 0.34, smooth(0.5, 0.58, clock))
+  return mix(closer, MOUTH_DEPTH + 0.01, swallowed(clock))
+}
+
+type Entrance = 'front' | 'side' | 'above' | 'below'
+const ENTRANCES: readonly Entrance[] = ['side', 'front', 'below', 'above']
+const ENTRIES: Readonly<Record<Entrance, readonly [x: number, y: number, roll: number]>> = {
+  front: [0, 0, 0.12],
+  side: [0.5, 0.06, 1.15],
+  above: [-0.12, 0.46, -3.5],
+  below: [-0.16, -0.5, -0.75],
+}
+export const SEEN_AT = 0.1
+
+export function entranceOf(seed: number, retries: number): Entrance {
+  return ENTRANCES[((seed >>> 0) + retries) % ENTRANCES.length]
+}
+
+export function entering(entrance: Entrance, clock: number): { x: number; y: number; roll: number } {
+  const [x, y, roll] = ENTRIES[entrance]
+  const away = 1 - smooth(SEEN_AT - 0.02, SEEN_AT + 0.1, clock)
+  const held = 1 - smooth(0.46, 0.56, clock)
+  return { x: x * away, y: y * away, roll: roll * (0.25 * away + 0.75 * held) }
 }
 
 export function onPane(x: number, y: number): boolean {

@@ -19,7 +19,7 @@ Outputs land in `public/people/`, `src/generated/people.json`, `docs/people.jpg`
 
 | Script in `tools/people/` | Purpose |
 | --- | --- |
-| `run.sh` | Runs `tools/bake/setup.sh`, the build, the renders and verification |
+| `run.sh` | Runs `tools/bake/setup.sh`, the build, the monster faces, the renders and verification |
 | `fetch.py` | Downloads Rocketbox files at a pinned commit and single 100STYLE takes by HTTP range requests |
 | `source.py` | Reads FBX avatars and animations through Blender and parses BVH takes |
 | `kin.py`, `rig.py`, `body.py` | Rotation maths, the skeleton, two-bone IK and the skinned body |
@@ -28,7 +28,8 @@ Outputs land in `public/people/`, `src/generated/people.json`, `docs/people.jpg`
 | `model.py`, `props.py`, `carry.py`, `tailor.py` | Prop modelling, grips and carrying poses, the hoodie pocket |
 | `acts.py`, `acts_carry.py`, `acts_free.py` | The six clips of each resident |
 | `stalker.py`, `stalker_body.py`, `stalker_look.py` | The stalker's clips, proportions, skin, hair and rags |
-| `face.py`, `look.py`, `tex.py` | Morph targets, materials and the dread textures |
+| `face.py`, `look.py`, `tex.py` | Morph targets and materials |
+| `faces.py`, `shipped.py` | The monster faces, painted from the finished files, without Blender |
 | `mesh.py`, `glb.py`, `export.py` | The GLB writer and the measurements |
 | `cast.py`, `build.py` | The cast list and the build driver |
 | `render.py` | Cycles portraits and the contact sheet, rendered from the exported files |
@@ -51,7 +52,7 @@ Outputs land in `public/people/`, `src/generated/people.json`, `docs/people.jpg`
 ## Files
 
 - `<id>.glb`: one character with its meshes, skin and six clips. All files in `public/people/` take 13.1 MB.
-- `<id>_dread.webp`: 1024x1024 horror version of the head's base colour for each resident, with the same UVs. Load it with `flipY = false` and `colorSpace = SRGBColorSpace` before assigning it to `<id>_head`. The stalker has none.
+- `<id>_dread.webp`: 1024x1024 monster version of the head's base colour for every character, with the same UVs, see Monster faces. Load it with `flipY = false` and `colorSpace = SRGBColorSpace` before assigning it to `<id>_head`. Alpha is the skin's own light: 1 is none, 0.5 is full.
 - `<id>_face.webp`: 192x240 portrait for the end screen.
 - `LICENSE-rocketbox.txt`: the MIT licence of Rocketbox.
 
@@ -150,6 +151,48 @@ The worst drift is 2.3 mm and the worst slide 3.4 mm. Feet in `idle` and `knock`
 | `stalker` | authored, 5.0 s | Rocketbox `m_knock_door` with an authored arm, 2.1 s, 4 hits | 1.0 s |
 
 Every `lunge` is authored. Characters with a prop keep hold of it and thrust it forward too.
+
+## Monster faces
+
+`tools/people/faces.py` reads `public/people/<id>.glb` and paints `<id>_dread.webp`. It needs numpy, scipy and Pillow, no Blender, and takes about 15 s for all nine: `python tools/people/faces.py [ids]`, then `node tools/phone.ts`. Every pixel of the texture knows its place on the head in metres, so a wound is drawn where it belongs on the face and runs over UV seams.
+
+`build.py` writes no dread texture. `run.sh` paints the faces right after the build, out of the new files and for the same characters, the stalker included, so a rebuild keeps them. `verify.py` fails when one is missing, has the wrong size or looks like another one.
+
+| Id | Story | Teeth |
+| --- | --- | --- |
+| `nurse` | mouth torn open to the ears, teeth showing in the cheeks, black tears | long uneven fangs |
+| `clerk` | both eyes gouged out, blood down the cheeks, a long narrow head | crooked, human |
+| `elder` | rotten green skin, the left half gone to the bone, one eye | few, long and broken |
+| `guard` | burnt black, embers in the cracks, lips burnt away | two rows, the inner one pointed |
+| `hoodie` | drowned, blue, blind white eyes, black veins and water | a comb of needles |
+| `courier` | three claw marks through the left eye, one eye left | few large fangs |
+| `lady` | white porcelain with cracks and holes, black tears, a smeared red mouth | small, even, human |
+| `worker` | no skin below the nose, bare muscle and jaw, no eyelids | painted on the bare jaw |
+| `stalker` | its own skin, empty sockets, blood on the chin | long needles |
+
+`src/view/mask.ts` holds what a texture cannot do: the size and colour of the glow for each eye, the shape of the head, how far and how crooked the jaw hangs, and the teeth. `src/view/fangs.ts` grows the teeth in code out of the two rows of the Rocketbox mouth and moves them with the scream. All of it follows `look.z`, the change into a monster, so a resident and a mimic look alike until then.
+
+Both Rocketbox eyes share one piece of the texture. A face with one eye is made in `skin.ts`, which darkens the left or the right eye by the two numbers in `eyes`.
+
+## Motion at the doors
+
+`slam`, `pry` and `grab` were generated with [NVIDIA Kimodo](https://github.com/nv-tlabs/kimodo), through its public demo, with the SOMA skeleton. Each take is 6 s at 30 frames a second. Of 29 takes three are used:
+
+| Clip | Take | Part | Where it plays |
+| --- | --- | --- | --- |
+| `slam` | `claw-glass-s1` | 1.9 to 4.5 s, loops with a 0.3 s blend | a monster hammering on the shut doors |
+| `pry` | `pry-pull-s4` | 0.95 to 4.6 s, once | forcing the doors open |
+| `grab` | `grab-bite-s1` | 2.5 to 4.5 s, once | the jump scare |
+
+The prompts:
+
+- `claw-glass`: "A zombie stands at a glass door and claws at it wildly with both hands, throwing its whole body against it."
+- `pry-pull`: "A person holds both hands together in front of the chest and forces them apart to the sides with all their strength, leaning forward and shaking."
+- `grab-bite`: "A zombie lunges forward with both arms reaching out, grabs someone by the shoulders and bites."
+
+`node tools/moves.ts <folder>` reads the takes (`.npz`) and writes `src/generated/moves.json`. All nine skeletons share bone names and have no rest rotations, so one set of rotations fits everyone and only the height of the hips is scaled. Take the world rotation of each joint from the file: it is the turn away from a T-pose, and our bones rest in an A-pose, so the arms need the difference between the two. A hand needs the difference of its forearm as well: its own rest pose hangs down with the arm, and without it the wrist is bent by 43 degrees in every frame. `src/view/moves.ts` builds the clips while the models load. The takes themselves stay out of the repository.
+
+Hands are placed afterwards on the glass, on the door edges or in front of the lens. The clip gives the shoulders, the back and the weight.
 
 ## Credits
 

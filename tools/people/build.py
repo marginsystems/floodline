@@ -13,7 +13,6 @@ import look
 import face
 import hands
 import export
-import glb
 import cast
 from body import Body
 
@@ -42,7 +41,7 @@ def textures(cid, spec, files, body):
     if 'opacity' in body.mats and 'opacity_color' in files:
         maps['hair'] = look.hair_maps(files, spec.get('hair_sat', 0.8))
     extras = {e: look.extra_maps(files, e, spec.get('sat', 0.78)) for e in spec.get('extra', []) if e in body.mats}
-    return maps, extras, reg
+    return maps, extras
 
 
 def build(cid):
@@ -55,9 +54,7 @@ def build(cid):
             maps, extras, prop, clips = spec['make'](body, files, spec)
         else:
             face.build(body, **spec.get('face', {}))
-            maps, extras, reg = textures(cid, spec, files, body)
-            with open(os.path.join(OUT, f'{cid}_dread.webp'), 'wb') as f:
-                f.write(glb.encode(look.dread(body, maps['head'], reg, spec['seed']), 88))
+            maps, extras = textures(cid, spec, files, body)
             prop, clips = spec['act'](body)
         info, report = export.info(body, spec, clips)
         size = export.write(os.path.join(OUT, f'{cid}.glb'), cid, body, maps, clips, extras, prop)

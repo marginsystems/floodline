@@ -24,7 +24,7 @@ Two residents and one mimic on each ride hesitate: they slow down, stand for 0.9
 
 On one late floor the power is out and a lone stalker charges after 1.8 s. The lamps stay nearly dark, the cabin beam is stronger and lightning comes every two to four seconds. Red alarm light is kept for chases, because red eyes and a red pin are hard to see in it.
 
-When nobody is left to come, the doors shut by themselves after 1.1 s, or after 4 s on an empty floor. A monster shut out rushes the doors and pounds. A resident shut out close by walks up and knocks. Both stop in front of a door window. The elevator waits for that, at most 4 s.
+When nobody is left to come, the doors shut by themselves after 1.1 s, or after 4 s on an empty floor. A monster on the floor comes the moment the doors are told to close, see At the glass. A resident shut out close by walks up and knocks. Both stop in front of a door window. The elevator waits for that, at most 4 s.
 
 ## Between floors
 
@@ -56,7 +56,7 @@ There are four signs, listed in `src/view/signs.ts`. The notice on the left of t
 
 A ride has seven mimics. Two carry a reflection sign and five carry the other three, each at least once. Five of the 14 floors have a puddle. Only two of those hold a reflection sign, and the others hold residents or a mimic with another sign, so a puddle alone says nothing.
 
-1.2 m before the sill the mimic transforms and lunges the rest of the way in 0.3 s. That is about as long as a person needs to react, so waiting for the transformation almost always loses. A mimic shut out in time transforms outside and rushes the doors, which confirms the call. The death screen names the sign that was missed. The automatic player in `src/sim/pilot.ts` presses before the transformation.
+1.2 m before the sill the mimic transforms and lunges the rest of the way in 0.3 s. That is about as long as a person needs to react, so waiting for the transformation almost always loses. A mimic shut out in time transforms and is at the doors at once, which confirms the call. The death screen names the sign that was missed. The automatic player in `src/sim/pilot.ts` presses before the transformation.
 
 | Tell | What the player sees |
 | --- | --- |
@@ -99,9 +99,21 @@ On the title screen the stalker waits 8 m down the corridor against the window, 
 
 `?sprites` swaps in the flat cast of the first version for comparison.
 
+Each of the nine monsters has its own face, see Monster faces in `docs/people.md`. Until version 1.10.0 all of them shared one grey-green skin and two round glows, and seen for a second they were the same monster. Three faults hid the faces. The glow hung 3.5 cm in front of the eye along the head, so close to the lens it slid off the eye onto the brow. It now sits 1.6 cm in front, on the eyeball, and is dimmer once the spark of the first moment is over, so the iris shows. The teeth were painted 0.15 to 0.25 bright and sat behind the lips, so an open mouth was a black hole. The new ones are their own mesh of 9 to 17 teeth a row, which comes out from behind the lips with the scream. Behind the glass a tooth is one or two pixels wide, so needles thinner than 1.6 mm, or long enough for the two rows to cross, turn into scribble there. And close to the camera the lamp burns bright skin to white: a skin colour above about 0.6 loses its hue there, which is why the drowned boy is painted far bluer than he looks.
+
+The teeth, the jaw, the shape of the head and the blood on the hands follow `look.z`. Nothing of it may show on a mimic before it changes.
+
 ## At the glass
 
-A monster shut out walks up with its palms raised and slams them on the window at the hits of its knock clip, the same times the sound follows. `assault.ts` decides where the hands go and when they lift, and `reach.ts` bends the arm there with a two-bone solve after the clip has posed the body, so every body reaches the same window. The body is moved so that the face stands 0.19 m behind the glass.
+The press decides. Whoever is not aboard by then never gets in, however close it looks. Everything below is for show.
+
+Until version 1.10 a monster shut out walked up at 5 m/s at most. Pressed early, that took a second and more, the doors had long been shut, and it was not frightening. A stalker still waiting in the dark never came at all. Now any monster on the floor is at the doors 0.17 s after the press, from any distance. `HOPS` in `src/sim/assail.ts` holds the way: three places with nothing in between, so the eye sees it nearer each time and never sees it walk. Nothing is smoothed between two hops. The hallway lamps go out for a moment, the view narrows by 7 degrees and comes back. The doors take 0.5 s for this instead of 0.32 s, so that head and arms are inside the cabin for about 0.2 s before the leaves push them out. Residents shut out still get the quick doors. Someone already standing at one window leaves the other one to the monster.
+
+Once the doors are shut it slams its palms on the window at the hits of its knock clip, the same times the sound follows. `assault.ts` decides where the hands go and when they lift, and `reach.ts` bends the arm there with a two-bone solve after the clip has posed the body, so every body reaches the same window. The body is moved so that the face stands 0.19 m behind the glass.
+
+About once in ten floors it does not stop there. `pryStops` picks one stop per ride, and a second one on four rides in ten, from random numbers of its own, so the route of a seed stays as it was. It never picks the first monster, a floor that explains a sign, or the ride that gets stuck. The fingers go round both edges and the doors open in four jerks to a gap of up to 0.5 m, each a little wider than the last. The face stays at the window for the first two, because between the windows there is only steel and the player would see nothing. At the third the head comes through the gap, and one arm reaches for the player. The elevator leaves meanwhile. The floor carries the monster up, and about half a second into the ride, 2.6 s after the prying began, the doors slam shut and the cabin calms down. The monster keeps its grip until it is out of sight, because letting go would be a jump in one frame behind the windows. `pryGap` holds the jerks. The doors never open wide enough to board and nobody can be caught. `test/assail.test.ts` checks all of this. `src/view/pry.ts` places the hands on the edges. The palms face the steel and the fingers bend about the line through the knuckles.
+
+The three bodies behind this, `slam`, `pry` and `grab`, come from NVIDIA Kimodo, see `docs/people.md`.
 
 Each slam leaves a print in a canvas per window. Red is blood, green is a crack. Three prints are drawn once while the game loads, because one takes several milliseconds. Drips are drawn 24 times a second. While the floor slides up the hands are still pressed on, so they smear. Older prints fade on purpose: a little with each new slam, and by more than half when the next visitor starts on the same window. Otherwise up to nine monsters in a run would cover the glass, and the player could no longer see who stands behind it. A faint stain stays until the next run.
 
@@ -111,7 +123,7 @@ Light from the cabin reaches a monster only after it was shut out. Nothing here 
 
 ## Caught
 
-The lights cut out for 0.1 s with only the eyes left, then the face and both hands come at the camera, which rolls and steps back. From 0.92 s the face closes in and darkens until the mouth fills the picture, at 1.18 s it goes black, and the card comes at 1.7 s. The face stops 0.215 m in front of the lens, because closer than 0.2 m the picture shows the inside of the head and the clothes. The overlay fades out at once. The lights change at most 9 times a second between half and full. Keep it from flashing harder or faster.
+The lights cut out for 0.1 s and the doorway is empty. When they come back the face is already there, upside down from above, sideways from the right, from below or straight ahead. `entranceOf` takes the next of the four with every retry, so two deaths in a row never look the same, on one floor or on two. It hangs there crooked until 0.46 s, then it snaps upright, comes closer and screams a second time. The head always faces the lens (`stare` in `rig.ts`), because the recorded bite bends it down and would show the crown. From 0.92 s the face closes in and darkens until the mouth fills the picture, at 1.18 s it goes black, and the card comes at 1.7 s. The face stops 0.215 m in front of the lens, because closer than 0.2 m the picture shows the inside of the head and the clothes. The overlay fades out at once. The lights change at most 9 times a second between half and full. Keep it from flashing harder or faster.
 
 ## Camera
 
@@ -163,16 +175,20 @@ What caused crawling edges in the first version and what replaced it:
 
 Sound starts on the first press. `?mute` or `localStorage.setItem('floodline.audio', '{"muted":true}')` keeps it off. Sounds from the corridor pass through a low-pass filter that closes with the doors. Each clip is scaled toward the same loudness when it loads, because the recordings differ by more than 40 dB. Some clips begin with silence, so playback starts later in them. A clip that fails to load is skipped. Footsteps follow the landings in each clip and knocks follow the hits in the knock clip.
 
-The browser's limiter has a soft knee and adds gain of its own, so loud moments used to go over full scale and clip. A curve behind it bends everything above 0.6 and ends at 0.84, or -1.5 dBFS. `tools/listen.ts` records eight scenes and reads the loudest 0.4 s of each. The jump scare has to stay the loudest:
+The browser's limiter has a soft knee and adds gain of its own, so loud moments used to go over full scale and clip. A curve behind it bends everything above 0.6 and ends at 0.84, or -1.5 dBFS. `tools/listen.ts` records eleven scenes and reads the loudest 0.4 s of each. The jump scare has to stay the loudest:
 
-| Scene | Before | Now |
+| Scene | Before the curve | Now |
 | --- | --- | --- |
-| Caught | -10.0 LUFS | -7.8 LUFS |
-| A mimic shut out, knocking | -4.3 LUFS | -8.8 LUFS |
-| Chase, shut out | -4.2 LUFS | -8.5 LUFS |
-| Blackout ambush, shut out | -5.8 LUFS | -10.2 LUFS |
-| A resident left outside | -11.7 LUFS | -11.5 LUFS |
+| Caught | -10.0 LUFS | -7.3 LUFS |
+| The doors forced open | - | -8.0 LUFS |
+| A mimic shut out, hammering | -4.3 LUFS | -8.7 LUFS |
+| A monster snapping to the doors from 6 m | - | -8.9 LUFS |
+| Chase, shut out | -4.2 LUFS | -10.0 LUFS |
+| Blackout ambush, shut out | -5.8 LUFS | -10.3 LUFS |
+| A resident left outside | -11.7 LUFS | -11.7 LUFS |
 | Ground floor and street | -14.1 LUFS | -14.1 LUFS |
+
+The first mix of the forced doors reached -6.7 LUFS and drowned the jump scare.
 
 Thunder follows each lightning flash after 0.25 to 1.85 s, sooner and louder for a nearer strike. Dark floors, blackouts and the last stop call a strike about a second after arrival. The motor hum follows the speed of the elevator in loudness and pitch. A low drone of detuned oscillators grows and opens up as the ride goes down, and stops on the ground floor.
 

@@ -6,11 +6,16 @@ const CLIPS = [
   'breach_jumpscare',
   'breaker_trip',
   'door_pound_steel',
+  'door_pry',
+  'face_scream',
   'floodlight_clunk',
   'fluor_buzz_loop',
   'glass_scratch',
   'heartbeat_dread',
   'horror_reveal_sting',
+  'jaw_bite',
+  'monster_snap',
+  'monster_strain',
   'rain_booth_loop',
   'shutter_open',
   'shutter_slam',
@@ -390,6 +395,24 @@ export function createSound(
           play('switch_click', { gain: 0.8 })
           play('shutter_slam', { gain: 0.7, rate: 1.1 })
           break
+        case 'snap':
+          play('monster_snap', { gain: 1, rate: 0.95 + Math.random() * 0.1 })
+          tone(48, 0.5, 0.16, 0.02)
+          break
+        case 'pry':
+          play('monster_strain', { gain: 0.5, from: 0.4, rate: 0.95 + Math.random() * 0.1 })
+          play('glass_scratch', { gain: 0.35, rate: 0.7 })
+          break
+        case 'heave':
+          play('door_pry', { gain: 0.26 + event.strength * 0.2, from: 0.3 + event.strength * 1.6, length: 0.55 })
+          play('door_pound_steel', { gain: 0.22 + event.strength * 0.16, rate: 0.7 })
+          tone(44, 0.4, 0.12, 0, 'triangle')
+          break
+        case 'slam':
+          play('shutter_slam', { gain: 0.65, rate: 0.95 })
+          play('door_pound_steel', { gain: 0.35, rate: 0.6, delay: 0.03 })
+          tone(38, 0.7, 0.16)
+          break
         case 'shut':
           if (event.people > 0) {
             tone(220, 1.2, 0.08, 0.2, 'triangle')
@@ -439,6 +462,8 @@ export function createSound(
           break
         case 'caught':
           play('breach_jumpscare', { gain: 2.1 })
+          play('face_scream', { gain: 0.9, delay: 0.08 })
+          play('jaw_bite', { gain: 1.1, delay: 0.5, from: 0.25 })
           break
         case 'ground':
           tone(659, 1.4, 0.1)

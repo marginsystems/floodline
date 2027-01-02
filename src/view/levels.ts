@@ -4,6 +4,7 @@ import { GROUND_FLOOR } from '../sim/route.ts'
 export const DOOR_HALF = 0.62
 export const DOOR_TOP = 2.15
 export const SEAM = -0.06
+export const LEAF_SLIDE = 0.63
 export const STEP_OUT = EXIT_OPEN + 0.3
 
 interface Pane {

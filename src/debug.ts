@@ -18,6 +18,7 @@ export interface Staging {
   pause?: number
   played?: boolean
   puddle?: boolean
+  pry?: boolean
 }
 
 export interface Angle {
@@ -98,7 +99,7 @@ export function catchUp(world: World, index: number): void {
 
 export function arrange(
   world: World,
-  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle }: Staging,
+  { tell, cast, mood, running, stop: at, start, revealAt, lane, alone, pause, played, puddle, pry }: Staging,
 ): void {
   route(world)
   const index =
@@ -111,6 +112,7 @@ export function arrange(
           (tell !== 'stalker' || (stop.visitors.length === 1) === (alone ?? false)),
       ),
     )
+  world.pries = pry ? [index] : []
   const stop = world.stops[index]
   const plan = stop.visitors.find((item) => item.tell === tell) ?? stop.visitors[0]
   if (played) catchUp(world, index)

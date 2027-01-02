@@ -14,6 +14,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { isPhone, lighter } from '../phone.ts'
 import type { Cast } from '../sim/types.ts'
 import { decodeField, readBakeInfo, type BakeInfo, type Field } from './field.ts'
+import { moveClips } from './moves.ts'
 import { CAST } from './people.ts'
 
 export interface Surface {
@@ -139,9 +140,9 @@ export async function loadAssets(
   const model = async (cast: Cast): Promise<[Cast, Model]> => {
     const [gltf, dread] = await Promise.all([
       track(models.loadAsync(pick(`people/${cast}.glb`))),
-      cast === 'stalker' ? null : track(texture(`people/${cast}_dread.webp`, true, false, false)),
+      track(texture(`people/${cast}_dread.webp`, true, false, false)),
     ])
-    return [cast, { scene: gltf.scene, clips: gltf.animations, dread }]
+    return [cast, { scene: gltf.scene, clips: [...gltf.animations, ...moveClips(gltf.scene)], dread }]
   }
 
   const [hall, cast] = await Promise.all([place('bake', track), Promise.all(people ? CAST.map(model) : [])])

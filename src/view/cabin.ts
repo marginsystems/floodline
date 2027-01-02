@@ -17,7 +17,7 @@ import { wobble } from '../math.ts'
 import type { Place } from './assets.ts'
 import type { Vec3 } from './field.ts'
 import { createGlass, type Glass } from './glass.ts'
-import { floorName, PANE, roll } from './levels.ts'
+import { floorName, LEAF_SLIDE, PANE, roll } from './levels.ts'
 import type { Surfaces } from './surface.ts'
 
 interface Screen {
@@ -183,7 +183,7 @@ export function createCabin(assets: Place, surfaces: Surfaces): Cabin {
     set(open, shake, pressed, ready, time) {
       const eased = open * open * (3 - 2 * open)
       for (const { leaf, side } of leaves) {
-        leaf.position.x = side * (eased * 0.63 + Math.max(0, wobble(time * 30, side + 2)) * shake * 0.012)
+        leaf.position.x = side * (eased * LEAF_SLIDE + Math.max(0, wobble(time * 30, side + 2)) * shake * 0.012)
         leaf.position.z = shake * 0.008 * Math.sin(time * 55 + side)
       }
       button.position.z = 0.06 - pressed * 0.022

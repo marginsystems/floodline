@@ -142,6 +142,7 @@ test('each floor sends one to three visitors, and a mimic can stand anywhere amo
   for (let seed = 1; seed <= 40; seed++) {
     let stranded = 0
     for (const { visitors } of createRoute(seed, uneven())) {
+      assert.ok(visitors.filter(isMonster).length <= 1)
       if (visitors.some((plan) => plan.tell === 'stalker')) {
         assert.ok(visitors.slice(reachable(visitors).length).every(isMonster))
         continue
@@ -151,7 +152,6 @@ test('each floor sends one to three visitors, and a mimic can stand anywhere amo
       assert.equal(new Set(visitors.map((plan) => plan.cast)).size, visitors.length)
       visitors.slice(0, -1).forEach((plan) => assert.equal(plan.pause, 0))
       const at = visitors.findIndex(isMimic)
-      assert.ok(visitors.filter(isMimic).length <= 1)
       if (at >= 0 && visitors.length > 1) {
         places.add(`${at}/${visitors.length}`)
         stranded += visitors.length - 1 - at

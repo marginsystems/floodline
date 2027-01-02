@@ -38,13 +38,14 @@ void main(){
 const FRAG = `
 ${COMMON}
 ${SHADING}
+#define WOUND_STEP .0012
 varying vec3 vWorld, vNormal, vRest;
 varying vec2 vUv;
 uniform sampler2D colorMap, normalMap, armMap, dreadMap;
 uniform vec3 low[6], high[6];
 uniform vec3 factor, rimColor, glowColor;
 uniform vec4 look, extra, part;
-uniform vec2 span;
+uniform vec2 span, stare;
 
 void main(){
   vec4 tex = texture2D(colorMap, vUv);
@@ -52,21 +53,44 @@ void main(){
   if (part.z > 0.) cover *= clamp((tex.a - part.z) / max(fwidth(tex.a), 1e-3) + .5, 0., 1.);
   if (cover < .02) discard;
   vec3 albedo = tex.rgb * factor;
+  vec3 t = texture2D(normalMap, vUv).xyz * 2. - 1.;
+  vec3 arm = texture2D(armMap, vUv).rgb;
   float turn = look.z;
+  float burn = 0.;
+  float keep = .85;
+  float shine = 1.;
   if (turn > 0.) {
     float blot = fbm(vRest.xy * 9. + vRest.z * 5.);
     float k = smoothstep(blot - .15, blot + .15, turn * 1.3 - .15);
-    vec3 dread = part.x > .5 ? texture2D(dreadMap, vUv).rgb * 1.15 : mix(vec3(luma(albedo)), albedo, .3) * vec3(.6, .62, .6) * (.45 + .7 * blot);
+    vec3 dread;
+    if (part.x > .5) {
+      vec4 mark = texture2D(dreadMap, vUv);
+      vec2 slope = vec2(
+        luma(texture2D(dreadMap, vUv + vec2(WOUND_STEP, 0.)).rgb) - luma(texture2D(dreadMap, vUv - vec2(WOUND_STEP, 0.)).rgb),
+        luma(texture2D(dreadMap, vUv + vec2(0., WOUND_STEP)).rgb) - luma(texture2D(dreadMap, vUv - vec2(0., WOUND_STEP)).rgb));
+      if (vUv.x > .2 && vUv.x < .33 && vUv.y > .86) mark.rgb *= vRest.x > 0. ? stare.x : stare.y;
+      float raw = smoothstep(.1, .3, mark.r - mark.g * 1.6);
+      dread = mark.rgb * 1.15;
+      t = mix(t, normalize(vec3(t.xy * .7 + vec2(-slope.x, slope.y) * 1.6, t.z)), k);
+      arm.rg = mix(arm.rg, vec2(1., mix(arm.g, .38, raw)), k);
+      burn = k * (1. - mark.a) * 2.;
+      keep = mix(.85, 1.2, k);
+      shine = mix(1., smoothstep(.008, .07, luma(mark.rgb)), k);
+    } else {
+      dread = mix(vec3(luma(albedo)), albedo, .3) * vec3(.6, .62, .6) * (.45 + .7 * blot);
+      float splash = fbm(vRest.xy * 24. + vRest.z * 17.);
+      float soaked = smoothstep(.55, .68, abs(vRest.x) / pow(span.y / 1.8, 2.5) + .3 * (splash - .5));
+      dread = mix(dread, vec3(.2, .004, .005) * (.35 + luma(albedo)), soaked * smoothstep(.25, .5, splash));
+      keep = mix(.85, 1.1, k * soaked);
+    }
     albedo = mix(albedo, dread, k);
   }
-  albedo = mix(vec3(luma(albedo)), albedo, .85);
+  albedo = max(mix(vec3(luma(albedo)), albedo, keep), 0.);
   vec3 g = normalize(vNormal) * (gl_FrontFacing ? 1. : -1.);
-  vec3 t = texture2D(normalMap, vUv).xyz * 2. - 1.;
   vec3 n = perturb(g, vWorld, vUv, t, -1.);
-  vec3 arm = texture2D(armMap, vUv).rgb;
   float metal = arm.b * part.y;
   float rough = steady(n, clamp(arm.g * part.w, .28, 1.));
-  vec3 f0 = mix(vec3(.04), albedo, metal);
+  vec3 f0 = mix(vec3(.04), albedo, metal) * shine;
   albedo *= 1. - metal * .6;
   vec3 v = normalize(eye - vWorld);
   float h = clamp((vWorld.y - span.x) / span.y, 0., 1.);
@@ -92,14 +116,15 @@ void main(){
   float nv = clamp(dot(n, v), 0., 1.);
   float rim = pow(1. - nv, 3.);
   vec3 env = envAt(reflect(-v, n), rough);
-  c += env / max(luma(env), .08) * luma(light) * (f0 + .25 * rim) * (1. - rough * .8) * extra.x;
+  c += env / max(luma(env), .08) * luma(light) * (f0 + .25 * rim * shine) * (1. - rough * .8) * extra.x;
   c = c * (1. + mirrorPass * .5) + albedo * mirrorPass * .06;
   c = c / (1. + max(luma(c) - .5, 0.) * .8);
   c *= 1. - look.x;
   vec3 away = normalize(vec3(-v.x, .45, -v.z));
   float edge = pow(1. - clamp(dot(g, v), 0., 1.), 3.) * smoothstep(-.1, .6, dot(g, away));
-  c += (min(back, vec3(1.2)) * .8 + rimColor) * edge * extra.z * (.5 + luma(albedo)) * ao;
+  c += (min(back, vec3(1.2)) * .8 + rimColor) * edge * extra.z * (.5 * shine + luma(albedo)) * ao;
   c += glowColor * rim * look.y;
+  c += albedo * albedo * burn;
   if (look.y > .8) c = mix(c, c * vec3(1.8, .5, .45) + glowColor * .08, .8);
   c = mix(applyFog(c, vWorld), c, .35 + look.x * .5);
   gl_FragColor = vec4(safe(c), cover);
@@ -122,7 +147,7 @@ const white = plain(255, 255, 255)
 const level = plain(128, 128, 255)
 const matte = plain(255, 170, 0)
 
-export function createSkin(light: Light, height: number): Skin {
+export function createSkin(light: Light, height: number, stare: readonly [number, number] = [1, 1]): Skin {
   const low = cubeSlots()
   const high = cubeSlots()
   const look = new Vector4()
@@ -137,6 +162,7 @@ export function createSkin(light: Light, height: number): Skin {
     rimColor: { value: rim },
     glowColor: { value: glow },
     span: { value: new Vector2(0, height) },
+    stare: { value: new Vector2(...stare) },
   }
   return {
     low,

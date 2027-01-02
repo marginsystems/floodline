@@ -1,3 +1,4 @@
+import { LANDED, leap, PRY, pryBeats, pryGap, prySince, pryStops } from './assail.ts'
 import { EXIT_OPEN, glide, sinceSnag, SNAG, snagStop, targetFloor, travelLength, travelShare } from './descent.ts'
 import {
   createRoute,
@@ -19,6 +20,9 @@ import type { Gaits, Plan, SimEvent, Stop, Visitor, VisitorState, World } from '
 export const STEP = 1 / 60
 const OPEN_TIME = 0.9
 const CLOSE_TIME = 0.32
+export const HELD_TIME = 0.5
+const GRIP_X = 0.06
+const CLEAR_Z = -3
 const LINGER = 1.1
 const EMPTY_WAIT = 4
 const CAUGHT_TIME = 1.7
@@ -37,6 +41,7 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
   const stops = createRoute(seed, gaits)
   const total = stops.reduce((sum, stop) => sum + stop.visitors.filter((plan) => !isMonster(plan)).length, 0)
   const savable = stops.reduce((sum, stop) => sum + reachable(stop.visitors).length, 0)
+  const snag = snagStop(stops, seed)
   return {
     tick: 0,
     seed,
@@ -62,7 +67,8 @@ export function createWorld(seed: number, gaits: Gaits = evenGaits()): World {
     killer: null,
     idle: 0,
     nextId: 1,
-    snag: snagStop(stops, seed),
+    snag,
+    pries: pryStops(stops, seed, snag),
   }
 }
 
@@ -108,9 +114,11 @@ function spawn(world: World, plan: Plan, x: number, z: number, yaw: number, velo
     state: 'waiting',
     since: 0,
     fromX: x,
+    fromZ: z,
     along: 0,
     halted: false,
     paused: 0,
+    prying: false,
   }
 }
 
@@ -144,6 +152,7 @@ function become(visitor: Visitor, state: VisitorState): void {
   visitor.state = state
   visitor.since = 0
   visitor.fromX = visitor.x
+  visitor.fromZ = visitor.z
   visitor.along = 0
 }
 
@@ -194,24 +203,36 @@ function sideOf(visitor: Visitor): number {
   return visitor.lane < 0 ? -1 : 1
 }
 
+function assail(world: World, visitor: Visitor, events: SimEvent[]): void {
+  if (visitor.halted) {
+    if (prySince(visitor) >= 0) visitor.x = visitor.lastX = sideOf(visitor) * GRIP_X
+    return
+  }
+  const share = leap(visitor.since)
+  visitor.gait = 'run'
+  visitor.shown = Math.min(1, visitor.shown + STEP * 20)
+  visitor.velocity = 0
+  visitor.yaw = visitor.lastYaw = visitor.yaw * (1 - share)
+  visitor.x = visitor.lastX = visitor.fromX + (sideOf(visitor) * GRIP_X - visitor.fromX) * share
+  visitor.z = visitor.lastZ = visitor.fromZ + (HALT_Z - visitor.fromZ) * share
+  if (visitor.since < LANDED || world.door > 0) return
+  visitor.halted = true
+  visitor.since = 0
+  visitor.x = visitor.lastX = sideOf(visitor) * PANE_X
+  events.push({ type: 'pound', visitor })
+}
+
 function approachDoor(world: World, visitor: Visitor, events: SimEvent[]): void {
-  const monster = isMonster(visitor)
   if (visitor.halted) return
   const left = HALT_Z - visitor.z
-  if (monster) {
-    visitor.shown = Math.min(1, visitor.shown + STEP * 5)
-    visitor.gait = 'run'
-    visitor.velocity = Math.min(5, visitor.velocity + 12 * STEP)
-  } else {
-    const brake = Math.sqrt(Math.max(0, 2 * 3 * left))
-    const faster = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
-    visitor.velocity = Math.min(faster, Math.max(0.35, brake))
-  }
+  const brake = Math.sqrt(Math.max(0, 2 * 3 * left))
+  const faster = Math.min(visitor.speed, visitor.velocity + EASE * STEP)
+  visitor.velocity = Math.min(faster, Math.max(0.35, brake))
   if (left <= visitor.velocity * STEP) {
     visitor.velocity = 0
     visitor.halted = true
     visitor.since = 0
-    if (world.phase !== 'travel') events.push({ type: monster ? 'pound' : 'knock', visitor })
+    if (world.phase !== 'travel') events.push({ type: 'knock', visitor })
     return
   }
   const z = visitor.z + visitor.velocity * STEP
@@ -269,7 +290,8 @@ function moveVisitor(world: World, visitor: Visitor, events: SimEvent[]): void {
       return
     }
     case 'barred':
-      approachDoor(world, visitor, events)
+      if (isMonster(visitor)) assail(world, visitor, events)
+      else approachDoor(world, visitor, events)
       return
     case 'leaving': {
       visitor.along += visitor.velocity * STEP
@@ -297,8 +319,18 @@ function shutOut(world: World, events: SimEvent[]): void {
         world.lost.push({ cast: visitor.cast, floor: world.floor })
       }
     }
-    become(visitor, visitor.state === 'waiting' ? 'unseen' : 'barred')
+    become(visitor, visitor.state === 'waiting' && !isMonster(visitor) ? 'unseen' : 'barred')
   }
+  for (const visitor of world.visitors)
+    if (visitor.state === 'barred' && isMonster(visitor)) {
+      const taken = (side: number): boolean =>
+        world.visitors.some(
+          (other) => other !== visitor && other.state === 'barred' && other.z > CLEAR_Z && sideOf(other) === side,
+        )
+      if (taken(sideOf(visitor)) && !taken(-sideOf(visitor))) visitor.lane = -visitor.lane || -0.1
+      visitor.prying = world.pries.includes(world.index)
+      events.push({ type: 'snap', visitor })
+    }
   if (world.visitors.length) {
     world.streak = mistakes > 0 ? 0 : world.streak + 1
     world.best = Math.max(world.best, world.streak)
@@ -306,6 +338,14 @@ function shutOut(world: World, events: SimEvent[]): void {
   }
   events.push({ type: 'close' })
   enter(world, 'closing')
+}
+
+function strain(world: World, events: SimEvent[]): void {
+  const visitor = world.visitors.find((one) => prySince(one) >= 0)
+  if (!visitor) return
+  const since = prySince(visitor)
+  world.door = pryGap(since)
+  events.push(...pryBeats(visitor, since - STEP, since))
 }
 
 function depart(world: World, events: SimEvent[]): void {
@@ -370,6 +410,7 @@ export function step(world: World, press: boolean): SimEvent[] {
     case 'travel': {
       world.floor = targetFloor(world) + 1 - glide(travelShare(world))
       for (const visitor of world.visitors) if (visitor.state === 'barred') moveVisitor(world, visitor, events)
+      strain(world, events)
       for (const [at, event] of SNAG_BEATS)
         if (sinceSnag(world, before) < at && sinceSnag(world) >= at) events.push(event)
       if (world.clock < travelLength(world)) break
@@ -401,8 +442,9 @@ export function step(world: World, press: boolean): SimEvent[] {
       if (world.idle > (world.visitors.length ? LINGER : EMPTY_WAIT)) shutOut(world, events)
       break
     }
-    case 'closing':
-      world.door = Math.max(0, world.door - STEP / CLOSE_TIME)
+    case 'closing': {
+      const held = world.visitors.some((visitor) => visitor.state === 'barred' && isMonster(visitor))
+      world.door = Math.max(0, world.door - STEP / (held ? HELD_TIME : CLOSE_TIME))
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
       if (world.door <= 0) {
         const out = world.visitors.filter((visitor) => visitor.state === 'barred' || visitor.state === 'unseen')
@@ -413,13 +455,16 @@ export function step(world: World, press: boolean): SimEvent[] {
         events.push({ type: 'shut', monsters, people: out.length - monsters - stranded, stranded, bonus })
       }
       break
+    }
     case 'shut': {
       for (const visitor of world.visitors) moveVisitor(world, visitor, events)
+      strain(world, events)
       const barred = world.visitors.filter((visitor) => visitor.state === 'barred')
       const angry = barred.find((visitor) => isMonster(visitor))
       const near = barred.find((visitor) => visitor.halted || visitor.z > -4)
       const wait = angry ?? near
-      const done = !wait || (wait.halted && wait.since > (angry ? 1.5 : 1.3)) || world.clock > 4
+      const patience = angry?.prying ? PRY.from + PRY.leave : angry ? 1.5 : 1.3
+      const done = !wait || (wait.halted && wait.since > patience) || world.clock > 4
       if (world.clock > 0.5 && done) depart(world, events)
       break
     }

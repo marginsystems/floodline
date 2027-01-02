@@ -67,7 +67,7 @@ function bend(arm: Arm, target: Vector3, pole: Vector3): void {
   spin(shoulder, turn.setFromAxisAngle(axis, around(h.subVectors(e, s), pole, axis)))
 }
 
-function flatten(arm: Arm, fingers: Vector3): void {
+function flatten(arm: Arm, fingers: Vector3, facing: Vector3): void {
   const { hand, index, middle, pinky, left } = arm
   hand.getWorldPosition(h)
   middle.getWorldPosition(e)
@@ -79,16 +79,22 @@ function flatten(arm: Arm, fingers: Vector3): void {
   const palm = left ? axis.crossVectors(e, s) : axis.crossVectors(s, e)
   const from = h.copy(palm)
   const line = s.copy(fingers).normalize()
-  spin(hand, turn.setFromAxisAngle(line, around(from, AHEAD, line)))
+  spin(hand, turn.setFromAxisAngle(line, around(from, facing, line)))
 }
 
-export function palmTo(arm: Arm, target: Vector3, weight: number, fingers: Vector3 = UP): void {
+export function palmTo(
+  arm: Arm,
+  target: Vector3,
+  weight: number,
+  fingers: Vector3 = UP,
+  facing: Vector3 = AHEAD,
+): void {
   if (weight <= 0) return
   const nodes = [arm.shoulder, arm.elbow, arm.hand]
   const before = nodes.map((node) => node.quaternion.clone())
   const side = arm.left ? 1 : -1
   bend(arm, target, fingers.y < 0 ? new Vector3(-0.3 * side, 0, -1) : new Vector3(0.6 * side, -1, -0.25))
-  flatten(arm, fingers)
+  flatten(arm, fingers, facing)
   if (weight >= 1) return
   nodes.forEach((node, i) => node.quaternion.copy(before[i].slerp(node.quaternion, weight)))
   arm.shoulder.updateMatrixWorld(true)

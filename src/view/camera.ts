@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three'
 import { approach, hash, mix, smooth, wobble } from '../math.ts'
 import type { Angle } from '../debug.ts'
+import { straining } from '../sim/assail.ts'
 import { sinceSnag, SNAG, TRAVEL_TIME, travelSpeed } from '../sim/descent.ts'
 import type { World } from '../sim/types.ts'
 import { STEP_OUT } from './levels.ts'
@@ -21,6 +22,7 @@ interface Director {
   cut(index: number): void
   snap(): void
   jolt(amount: number): void
+  kick(degrees: number): void
   direct(angle: Angle | null): void
   update(world: World, lead: Vector3 | null, dread: number, time: number, dt: number): void
 }
@@ -41,6 +43,7 @@ export function createDirector(): Director {
   let shake = 0
   let bump = 0
   let heave = 0
+  let kicked = 0
   let fresh = true
   let scripted: Angle | null = null
   let elapsed = 0
@@ -78,8 +81,13 @@ export function createDirector(): Director {
     jolt(amount) {
       shake = Math.max(shake, amount)
     },
+    kick(degrees) {
+      kicked = degrees
+    },
     update(world, lead, dread, time, dt) {
       const { phase, clock } = world
+      const prying = straining(world.visitors)
+      kicked = Math.abs(kicked) < 0.02 ? 0 : approach(kicked, 0, 7, dt)
       if (scripted) {
         elapsed += dt
         const k = Math.min(1, elapsed / scripted.seconds)
@@ -165,6 +173,16 @@ export function createDirector(): Director {
         goal.fov = base + 8
         rate = 1.3
       }
+      if (prying >= 0) {
+        const k = smooth(0, 1.6, prying)
+        goal.x = mix(goal.x, 0.05, 0.7)
+        goal.y = HOME.y + 0.06
+        goal.z = HOME.z + 0.1 - k * 0.3
+        goal.aimX = 0
+        goal.aimY = HOME.aimY + 0.12
+        goal.fov = base - 3 - k * 5
+        rate = 3.5
+      }
       settle(rate, dt)
 
       shake = shake < 0.01 ? 0 : approach(shake, 0, 5, dt)
@@ -182,8 +200,8 @@ export function createDirector(): Director {
       camera.lookAt(aim)
       if (phase === 'caught') camera.rotateZ(0.11 * smooth(0.1, 0.4, clock) + wobble(time * 14, 7) * 0.02)
       if (jolt > 0) camera.rotateZ(wobble(time * 16, 3) * jolt * 0.4)
-      if (Math.abs(camera.fov - now.fov) > 1e-4) {
-        camera.fov = now.fov
+      if (Math.abs(camera.fov - now.fov - kicked) > 1e-4) {
+        camera.fov = now.fov + kicked
         camera.updateProjectionMatrix()
       }
     },

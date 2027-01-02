@@ -2,8 +2,9 @@ import manifest from '../generated/people.json'
 import { PEOPLE } from '../sim/route.ts'
 import type { Cast, Gait, Gaits, Stride } from '../sim/types.ts'
 import type { Vec3 } from './field.ts'
+import { MOVES } from './moves.ts'
 
-export const CLIPS = ['walk', 'run', 'creep', 'idle', 'knock', 'lunge'] as const
+export const CLIPS = ['walk', 'run', 'creep', 'idle', 'knock', 'lunge', ...MOVES] as const
 export type ClipName = (typeof CLIPS)[number]
 
 interface GaitClip {
