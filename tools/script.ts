@@ -1,6 +1,8 @@
 import type { Angle, Staging } from '../src/debug.ts'
-import { SNAG, SNAG_AT, TRAVEL_TIME } from '../src/sim/descent.ts'
+import { LANDED, PRY } from '../src/sim/assail.ts'
+import { TRAVEL_TIME } from '../src/sim/descent.ts'
 import type { Cast } from '../src/sim/types.ts'
+import { HELD_TIME } from '../src/sim/world.ts'
 
 export type Moment = 'caught' | 'changed' | 'halted' | 'travel'
 
@@ -9,12 +11,10 @@ export type Cue =
   | { do: 'skip'; stop: number }
   | { do: 'finish'; saved: number }
   | { do: 'wait'; seconds: number }
-  | { do: 'reach'; clock: number }
   | { do: 'until'; moment: Moment }
   | { do: 'listen' }
   | { do: 'press' }
   | { do: 'strike' }
-  | { do: 'snag' }
   | { do: 'auto'; on: boolean }
 
 interface Words {
@@ -44,7 +44,6 @@ const beats = (count: number): number => count * BEAT
 const stage = (staging: Staging): Cue => ({ do: 'stage', staging: { mood: 'calm', played: true, ...staging } })
 const skip = (stop: number): Cue => ({ do: 'skip', stop })
 const wait = (seconds: number): Cue => ({ do: 'wait', seconds })
-const reach = (clock: number): Cue => ({ do: 'reach', clock })
 const until = (moment: Moment): Cue => ({ do: 'until', moment })
 const press = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'press' } })
 const strike = (at: number): { at: number; cue: Cue } => ({ at, cue: { do: 'strike' } })
@@ -56,35 +55,29 @@ const face = (cast: Cast, stop: number): Shot => ({
   setup: [stage({ tell: 'none', cast, start: -7, z: -3.4, stop })],
   angle: { from: [0, 1.52, 1], to: [0, 1.52, 0.9], look: [0, 1.5, 0], fov: 34, follow: 'ride' },
 })
-const glass = (name: string, staging: Staging, height: number, count: number, after: number): Shot => ({
-  name,
-  seconds: beats(count),
+const lunge = (cast: Cast, stop: number, height: number): Shot => ({
+  name: `${cast}-lunge`,
+  seconds: beats(0.5),
   hit: true,
   bare: true,
-  setup: [stage(staging), { do: 'press' }, { do: 'listen' }, until('halted'), wait(after)],
-  angle: { from: [0.3, height, 0.62], to: [0.3, height, 0.52], look: [0.31, height, -0.2], fov: 40 },
+  setup: [
+    stage({ tell: 'neck', cast, start: -7, z: -2.6, stop }),
+    { do: 'press' },
+    { do: 'listen' },
+    wait(LANDED - 0.01),
+  ],
+  angle: { from: [0, height, 1.1], to: [0, height, 1], look: [0, height - 0.06, -0.4], fov: 40 },
 })
 
 export const SHOTS: readonly Shot[] = [
   {
     name: 'hook',
     seconds: beats(4),
-    hit: true,
     bare: true,
-    setup: [
-      stage({ tell: 'eyes', cast: 'nurse', start: -7, z: -2.6, stop: 4 }),
-      { do: 'press' },
-      { do: 'listen' },
-      until('halted'),
-    ],
-    angle: { from: [0.18, 1.5, 1], to: [0.24, 1.53, 0.8], look: [0.31, 1.48, -0.2], fov: 42 },
-    caption: { text: "Don't let her in.", at: [0, 1.9] },
-  },
-  {
-    name: 'ride',
-    seconds: beats(4),
-    setup: [skip(2), wait(1.1)],
-    caption: { text: 'Fourteen floors down.', at: [0.15, 1.95] },
+    setup: [stage({ tell: 'neck', cast: 'nurse', start: -7, z: -4.6, stop: 4 })],
+    cues: [press(beats(1) - 0.17)],
+    angle: { from: [0.06, 1.52, 1.05], to: [0.1, 1.53, 0.8], look: [0.08, 1.46, -1.2], fov: 46 },
+    caption: { text: "She's closer than you think.", at: [0, 1.95] },
   },
   {
     name: 'crowd',
@@ -99,7 +92,8 @@ export const SHOTS: readonly Shot[] = [
   {
     name: 'rescue',
     seconds: beats(4),
-    setup: [stage({ tell: 'none', cast: 'courier', start: -6, z: -2.5, stop: 2 })],
+    hit: true,
+    setup: [stage({ tell: 'none', cast: 'courier', start: -6.6, z: -3.1, stop: 2 })],
     caption: { text: 'Wait, and they step inside.', at: [0.1, 2] },
   },
   {
@@ -114,71 +108,71 @@ export const SHOTS: readonly Shot[] = [
   {
     name: 'neck',
     seconds: beats(4),
-    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.5, stop: 6, mood: 'cold' })],
-    cues: [press(1.2)],
+    setup: [stage({ tell: 'neck', cast: 'lady', start: -6.2, z: -3.9, stop: 6, mood: 'cold' })],
+    cues: [press(beats(2) - 0.17)],
     caption: { text: 'One button shuts the doors.', at: [0.1, 2] },
   },
   {
     name: 'ambush',
     seconds: beats(4),
     hit: true,
-    setup: [stage({ tell: 'stalker', alone: true, running: true, start: -10.5, z: -8, stop: 12, mood: 'blackout' })],
-    cues: [strike(0.3), press(1.45)],
+    setup: [stage({ tell: 'stalker', alone: true, start: -10.5, z: -8, stop: 12, mood: 'blackout' })],
+    cues: [strike(0.3), press(beats(2) - 0.17)],
   },
-  glass(
-    'stalker',
-    { tell: 'stalker', alone: true, running: true, start: -10.5, z: -3, stop: 12, mood: 'blackout' },
-    1.73,
-    2,
-    0,
-  ),
   {
-    name: 'chase',
-    seconds: beats(2),
+    name: 'stalker',
+    seconds: beats(1),
     hit: true,
-    bare: true,
-    setup: [stage({ tell: 'stalker', cast: 'hoodie', start: -8.5, z: -6.4, stop: 11, mood: 'alarm' })],
-    angle: { from: [0.8, 0.45, -1.9], to: [0.75, 0.5, -1.5], look: [-0.05, 1.05, -6], fov: 52 },
-  },
-  {
-    name: 'stuck',
-    seconds: beats(2),
-    hit: true,
-    setup: [skip(5), { do: 'snag' }, reach(SNAG_AT - 0.03), { do: 'listen' }],
-    caption: { text: 'Sometimes it gets stuck.', at: [0.2, 1.05] },
-  },
-  {
-    name: 'drop',
-    seconds: beats(2),
-    hit: true,
-    bare: true,
-    setup: [skip(5), { do: 'snag' }, reach(SNAG_AT + SNAG.drop - 0.03), { do: 'listen' }],
-    angle: { from: [0.25, 1.3, 1.05], to: [0.3, 1.27, 0.76], look: [0.31, 1.25, -0.2], fov: 44 },
-  },
-  face('lady', 8),
-  glass('lady-glass', { tell: 'eyes', cast: 'lady', start: -7, z: -2.6, stop: 8 }, 1.5, 0.5, 0.2),
-  face('guard', 7),
-  glass('guard-glass', { tell: 'eyes', cast: 'guard', start: -7, z: -2.6, stop: 7 }, 1.58, 0.5, 0.2),
-  face('elder', 9),
-  glass('elder-glass', { tell: 'eyes', cast: 'elder', start: -7, z: -2.6, stop: 9 }, 1.56, 0.5, 0.2),
-  {
-    name: 'red',
-    seconds: beats(0.5),
-    bare: true,
-    setup: [stage({ tell: 'mirror', cast: 'clerk', start: -7.4, z: -3.7, stop: 5, mood: 'dark' })],
-    angle: { from: [0.1, 0.75, 0.2], to: [0.1, 0.7, 0], look: [0.05, -0.3, -3], fov: 40 },
-  },
-  {
-    name: 'shut',
-    seconds: beats(0.5),
     bare: true,
     setup: [
-      stage({ tell: 'eyes', cast: 'clerk', start: -7, z: -2, stop: 10, mood: 'dark' }),
-      until('changed'),
+      stage({ tell: 'stalker', alone: true, start: -10.5, z: -5, stop: 12, mood: 'blackout' }),
       { do: 'press' },
-      wait(0.02),
+      { do: 'listen' },
+      wait(HELD_TIME + 0.08),
     ],
-    angle: { from: [0, 1.5, 0.95], to: [0, 1.5, 0.8], look: [0, 1.4, -1], fov: 55 },
+    angle: { from: [0.3, 1.73, 0.62], to: [0.3, 1.73, 0.55], look: [0.31, 1.73, -0.2], fov: 40 },
+  },
+  {
+    name: 'pry',
+    seconds: beats(8),
+    hit: true,
+    bare: true,
+    setup: [
+      stage({ tell: 'neck', cast: 'worker', start: -6.5, z: -3.6, stop: 7, pry: true }),
+      { do: 'press' },
+      { do: 'listen' },
+      wait(LANDED),
+    ],
+    angle: { from: [0.1, 1.52, 1.15], to: [0.04, 1.5, 0.85], look: [0.02, 1.42, -0.4], fov: 46 },
+    caption: { text: "Sometimes they don't let go.", at: [0.45, 2.7] },
+  },
+  face('guard', 7),
+  lunge('guard', 7, 1.6),
+  face('elder', 9),
+  lunge('elder', 9, 1.56),
+  face('clerk', 10),
+  lunge('clerk', 10, 1.58),
+  {
+    name: 'bend',
+    seconds: beats(2),
+    hit: true,
+    bare: true,
+    setup: [
+      stage({ tell: 'stalker', alone: true, start: -10.5, z: -5, stop: 12, mood: 'dark', pry: true }),
+      { do: 'press' },
+      { do: 'listen' },
+      wait(HELD_TIME + PRY.from + 1.14),
+    ],
+    angle: { from: [0.1, 1.55, 1.15], to: [0.05, 1.53, 1], look: [0.02, 1.5, -0.4], fov: 46 },
+  },
+  {
+    name: 'rush',
+    seconds: beats(2),
+    hit: true,
+    bare: true,
+    setup: [stage({ tell: 'eyes', cast: 'hoodie', start: -7, z: -4.4, stop: 8, mood: 'alarm' })],
+    cues: [press(beats(1) - 0.17)],
+    angle: { from: [0.06, 1.5, 0.9], to: [0.08, 1.52, 0.75], look: [0.06, 1.46, -1.2], fov: 46 },
   },
   {
     name: 'silence',

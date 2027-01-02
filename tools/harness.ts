@@ -8,13 +8,15 @@ export const PATIENCE = 240000
 export function launch(extra: string[] = []): Promise<Browser> {
   const linux = process.platform === 'linux'
   const windows = process.platform === 'win32'
+  const mac = process.platform === 'darwin'
   return chromium.launch({
     headless: !windows,
-    channel: windows ? 'chrome' : linux ? 'chromium' : undefined,
+    channel: linux ? 'chromium' : 'chrome',
     args: [
       '--mute-audio',
       ...extra,
       ...(linux ? ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-dev-shm-usage'] : []),
+      ...(mac ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : []),
     ],
   })
 }
