@@ -100,3 +100,14 @@ export async function warm(roots: readonly Object3D[], sky: Texture | null, oven
     oven.touch(object)
   }
 }
+
+export function forget(maps: Iterable<Texture>): void {
+  for (const map of maps) {
+    const image: unknown = map.image
+    const unpacked = typeof ImageBitmap === 'function' && image instanceof ImageBitmap
+    if (!unpacked && !(image instanceof HTMLImageElement)) continue
+    map.image = { width: image.width, height: image.height }
+    map.source.dataReady = false
+    if (unpacked) image.close()
+  }
+}

@@ -1,6 +1,7 @@
 import { Color, Group, Scene, Vector3 } from 'three'
 import type { Angle } from '../debug.ts'
 import { approach, hash, mix, smooth } from '../math.ts'
+import { isPhone } from '../phone.ts'
 import { glide, sinceSnag, SNAG, targetFloor, travelShare, travelSpeed } from '../sim/descent.ts'
 import { isMonster } from '../sim/route.ts'
 import type { SimEvent, World } from '../sim/types.ts'
@@ -22,7 +23,7 @@ import { snagLight, stuck } from './snag.ts'
 import { loadSprites } from './sprite.ts'
 import { createStorey, type Storey } from './storey.ts'
 import { createSurfaces } from './surface.ts'
-import { warm, type Turn } from './warm.ts'
+import { forget, picturesIn, warm, type Turn } from './warm.ts'
 
 export type Layer = 'baked' | 'probes' | 'mirror' | 'live' | 'smooth' | 'grain'
 
@@ -66,6 +67,7 @@ export async function createStage(
   progress: (share: number) => void,
   flat = false,
 ): Promise<Stage> {
+  const phone = isPhone()
   const light = createLight()
   const optics = createOptics(canvas, light)
   const assets = await loadAssets(optics.anisotropy, progress, !flat)
@@ -260,6 +262,12 @@ export async function createStage(
     back.actors.warm(CAST, async () => {
       await warm([scene], null, optics.oven, atOnce)
       paint(here)
+      if (phone) {
+        const lent = new Set(
+          [stock.concrete, stock.steel].flatMap((surface) => [surface.color, surface.normal, surface.arm]),
+        )
+        forget([...picturesIn([scene])].filter((map) => !lent.has(map)))
+      }
     }),
   )
   halls[1].raise(0, false)
@@ -272,6 +280,7 @@ export async function createStage(
     extra.group.visible = false
     fit()
     await warm([storey.group, extra.group], place.sky, optics.oven, turn)
+    if (phone) forget([...picturesIn([storey.group, extra.group]), ...(place.sky ? [place.sky] : [])])
     shells.push(extra)
     lobby = storey
   })

@@ -2,6 +2,8 @@
 
 The code is under the MIT license in `LICENSE`. The assets below keep their own terms.
 
+The files in `public/phone/` are the same models and pictures at half the width and height, under the same terms.
+
 ## Characters
 
 Bodies, faces, textures and the Rocketbox clips come from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) at commit `0943055db6ec570bcef9f2c8b41c9e5467c808f9`, Copyright (c) 2020 Microsoft, under the MIT licence in `public/people/LICENSE-rocketbox.txt`.

@@ -133,6 +133,14 @@ The lobby loads in the background after the game starts and rises into view like
 
 The notice waits at 1 percent opacity behind the title card instead of at zero. Chrome draws nothing that is fully transparent, and drawing this tilted panel with its small gradients for the first time holds the graphics card for about half a second. That used to happen right after the start button.
 
+## Phones
+
+Safari on an iPhone closes a page that takes too much memory. Unpacked, with their smaller sizes, the pictures of the corridor take 566 MB, those of the lobby 715 MB and those of the characters 514 MB. The GLTF loader also keeps an unpacked copy of every picture it uploaded, which was about another 1 GB.
+
+On a touch device (`src/phone.ts`) the game therefore loads `public/phone`, where every picture has half the width and height. Two things stay whole: the baked light, because its islands would bleed into each other, and the colour of the faces, because the player looks at those. Shapes and motion are the same to the byte, and `test/phone.test.ts` checks that. `node tools/phone.ts` (needs ffmpeg) writes the folder again. Run it after any change to a picture or model in `public/bake`, `public/lobby` or `public/people`.
+
+Once everything has been uploaded, `forget` in `src/view/warm.ts` drops the unpacked copies there. Three.js can then no longer upload them a second time, so the page loads again after the browser took the graphics context away. Computers load the whole pictures and keep the copies.
+
 ## Floors
 
 All 14 stops share one baked corridor. `decor.ts` gives each its own wallpaper, panel paint and door colour in the shader of the baked walls, chosen by the stop's index, so the bake, the textures and the number of shaders stay the same. The prints are drawn from the wall's own position and blurred to the size of a pixel, so they do not flicker far down the hall. Torn patches show the plaster texture underneath. The last stop, the title and the lobby stay bare.

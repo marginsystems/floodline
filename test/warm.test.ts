@@ -8,12 +8,20 @@ import {
   MeshBasicMaterial,
   Points,
   ShaderMaterial,
+  Texture,
   WebGLRenderTarget,
-  type Texture,
 } from 'three'
-import { drawnIn, picturesIn, warm, type Oven } from '../src/view/warm.ts'
+import { drawnIn, forget, picturesIn, warm, type Oven } from '../src/view/warm.ts'
 
-Object.assign(globalThis, { HTMLImageElement: class {} })
+class Bitmap {
+  closed = false
+  width = 512
+  height = 256
+  close(): void {
+    this.closed = true
+  }
+}
+Object.assign(globalThis, { HTMLImageElement: class {}, ImageBitmap: Bitmap })
 
 const picture = (name: string): Texture => {
   const map = new DataTexture(new Uint8Array(4), 1, 1)
@@ -64,4 +72,18 @@ test('pictures come first, one per frame, then shaders, then each object', async
   }
   await warm([root], picture('sky'), oven, turn)
   assert.equal(log.join(' '), '- sky - draw sky - wall - lamp compile - touch - touch - touch')
+})
+
+test('a picture the graphics card holds gives up its copy in memory and keeps its size', () => {
+  const image = new Bitmap()
+  const map = new Texture(image)
+  const shared = map.clone()
+  const drawn = picture('drawn')
+  const { version } = map
+  forget([map, shared, drawn])
+  assert.ok(image.closed)
+  assert.deepEqual(shared.image, { width: 512, height: 256 })
+  assert.equal(map.source.dataReady, false)
+  assert.equal(map.version, version)
+  assert.equal(drawn.source.dataReady, true)
 })

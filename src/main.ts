@@ -3,6 +3,7 @@ import { createSound, type Knocks } from './audio.ts'
 import { arrange, catchUp, finish, seek, type Director } from './debug.ts'
 import { createButton } from './input.ts'
 import { createClock } from './loop.ts'
+import { isPhone } from './phone.ts'
 import { pilot } from './sim/pilot.ts'
 import { score } from './sim/score.ts'
 import type { Cast, SimEvent, World } from './sim/types.ts'
@@ -145,6 +146,7 @@ async function boot(): Promise<void> {
   })
   window.addEventListener('blur', () => button.clear())
   window.addEventListener('resize', () => stage.resize())
+  if (isPhone()) canvas.addEventListener('webglcontextrestored', () => location.reload())
   document.addEventListener('visibilitychange', () => {
     clock.reset()
     if (document.hidden && running() && !auto && !params.has('debug')) pause(true)

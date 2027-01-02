@@ -20,6 +20,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `npm run build && npm run play` | plays the built game with real input inside a sandboxed frame. `npm run play -- <address>` does the same on a hosted copy |
 | `bash tools/people/run.sh` | rebuilds the characters and their motion, see `docs/people.md` |
 | `node tools/cut-cast.ts` | cuts the old sprite sheets in `art/` into `public/cast/` (needs ffmpeg) |
+| `node tools/phone.ts` | writes the lighter pictures for phones into `public/phone` (needs ffmpeg). Run it after a change to `public/bake`, `public/lobby` or `public/people` |
 | `bash tools/bake/run.sh` | rebuilds and rebakes the scene in Blender Cycles, see `docs/bake.md` |
 
 ## Where things are
@@ -39,10 +40,11 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `src/view/hud.ts`, `caption.ts`, `lines.ts`, `signs.ts` | the overlay, its messages, what visitors say and the signs on the notice |
 | `src/input.ts`, `src/loop.ts`, `src/audio.ts`, `src/main.ts` | the one button, the clock, sound, and what ties the parts together |
 | `src/arcade.ts` | sends scores to the Open Web Arcade leaderboard |
+| `src/phone.ts` | which device is a phone and which files it loads, see Phones in `docs/notes.md` |
 | `src/debug.ts` | staging helpers behind `?debug`, used by `tools/capture.ts` |
 | `src/generated` | written by `tools/people` and `tools/cut-cast.ts` |
 | `art`, `public/cast`, `src/view/sprite.ts` | the first, flat cast, kept for comparison behind `?sprites` |
-| `public` | the corridor (`bake`), the lobby (`lobby`), characters (`people`) and sound |
+| `public` | the corridor (`bake`), the lobby (`lobby`), characters (`people`), their lighter copies (`phone`) and sound |
 | `test` | one test file per part, named after it |
 | `tools` | the checks, asset makers and the capture tool. `tools/bake` and `tools/people` are Python |
 

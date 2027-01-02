@@ -11,6 +11,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
+import { isPhone, lighter } from '../phone.ts'
 import type { Cast } from '../sim/types.ts'
 import { decodeField, readBakeInfo, type BakeInfo, type Field } from './field.ts'
 import { CAST } from './people.ts'
@@ -66,6 +67,7 @@ export async function loadAssets(
   progress: (share: number) => void,
   people = true,
 ): Promise<Assets> {
+  const pick = isPhone() ? lighter : (path: string): string => path
   let asked = 0
   let done = 0
   const track: Track = (work) => {
@@ -76,7 +78,7 @@ export async function loadAssets(
     })
   }
   const texture = (path: string, srgb: boolean, tiled = false, flip = true): Promise<Texture> =>
-    loader.loadAsync(path).then((map) => {
+    loader.loadAsync(pick(path)).then((map) => {
       map.colorSpace = srgb ? SRGBColorSpace : NoColorSpace
       map.flipY = flip
       map.anisotropy = anisotropy
@@ -110,7 +112,7 @@ export async function loadAssets(
     const [info, bytes, gltf, env, light, floorLight, floor, metal] = await Promise.all([
       follow(fetched(at('bake.json')).then((r): Promise<unknown> => r.json())).then(readBakeInfo),
       follow(fetched(at('field.bin')).then((r) => r.arrayBuffer())),
-      follow(models.loadAsync(at('world.glb'))),
+      follow(models.loadAsync(pick(at('world.glb')))),
       follow(panorama(at('env.hdr'))),
       pair('light'),
       pair('floor'),
@@ -136,7 +138,7 @@ export async function loadAssets(
 
   const model = async (cast: Cast): Promise<[Cast, Model]> => {
     const [gltf, dread] = await Promise.all([
-      track(models.loadAsync(`people/${cast}.glb`)),
+      track(models.loadAsync(pick(`people/${cast}.glb`))),
       cast === 'stalker' ? null : track(texture(`people/${cast}_dread.webp`, true, false, false)),
     ])
     return [cast, { scene: gltf.scene, clips: gltf.animations, dread }]
