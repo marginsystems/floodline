@@ -129,6 +129,17 @@ What caused crawling edges in the first version and what replaced it:
 
 Sound starts on the first press. `?mute` or `localStorage.setItem('floodline.audio', '{"muted":true}')` keeps it off. Sounds from the corridor pass through a low-pass filter that closes with the doors. Each clip is scaled toward the same loudness when it loads, because the recordings differ by more than 40 dB. Some clips begin with silence, so playback starts later in them. A clip that fails to load is skipped. Footsteps follow the landings in each clip and knocks follow the hits in the knock clip.
 
+The browser's limiter has a soft knee and adds gain of its own, so loud moments used to go over full scale and clip. A curve behind it bends everything above 0.6 and ends at 0.84, or -1.5 dBFS. `tools/listen.ts` records eight scenes and reads the loudest 0.4 s of each. The jump scare has to stay the loudest:
+
+| Scene | Before | Now |
+| --- | --- | --- |
+| Caught | -10.0 LUFS | -7.8 LUFS |
+| A mimic shut out, knocking | -4.3 LUFS | -8.8 LUFS |
+| Chase, shut out | -4.2 LUFS | -8.5 LUFS |
+| Blackout ambush, shut out | -5.8 LUFS | -10.2 LUFS |
+| A resident left outside | -11.7 LUFS | -11.5 LUFS |
+| Ground floor and street | -14.1 LUFS | -14.1 LUFS |
+
 Thunder follows each lightning flash after 0.25 to 1.85 s, sooner and louder for a nearer strike. Dark floors, blackouts and the last stop call a strike about a second after arrival. The motor hum follows the speed of the elevator in loudness and pitch. A low drone of detuned oscillators grows and opens up as the ride goes down, and stops on the ground floor.
 
 ## Hosting

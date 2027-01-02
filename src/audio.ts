@@ -62,6 +62,10 @@ function storedMute(): boolean {
   }
 }
 
+const BEND = 0.6
+const CEILING = 0.84
+const REACH = 4
+
 const STEPS = [0.72, 1.0, 1.25, 1.75, 2.05, 2.2, 2.42, 2.72]
 const WEIGHT: Readonly<Record<Cast, number>> = {
   nurse: 1.12,
@@ -85,6 +89,22 @@ export function trimFor(samples: Float32Array): number {
   const rms = Math.sqrt(sum / Math.max(1, samples.length))
   if (rms < 1e-5) return 1
   return Math.min(0.12 / rms, 2.5 / peak, 30)
+}
+
+export function underCeiling(sample: number): number {
+  const size = Math.abs(sample)
+  const room = CEILING - BEND
+  return size <= BEND ? sample : Math.sign(sample) * (BEND + room * Math.tanh((size - BEND) / room))
+}
+
+function createCeiling(audio: BaseAudioContext): { intake: GainNode; shaper: WaveShaperNode } {
+  const intake = audio.createGain()
+  const shaper = audio.createWaveShaper()
+  intake.gain.value = 1 / REACH
+  shaper.curve = Float32Array.from({ length: 8193 }, (_, i) => underCeiling((i / 4096 - 1) * REACH))
+  shaper.oversample = '4x'
+  intake.connect(shaper)
+  return { intake, shaper }
 }
 
 export function thunderAfter(near: number): { delay: number; gain: number } {
@@ -215,7 +235,9 @@ export function createSound(
     const limiter = audio.createDynamicsCompressor()
     limiter.threshold.value = -8
     limiter.ratio.value = 12
-    master.connect(limiter).connect(audio.destination)
+    const { intake, shaper } = createCeiling(audio)
+    master.connect(limiter).connect(intake)
+    shaper.connect(audio.destination)
     hall = audio.createBiquadFilter()
     hall.type = 'lowpass'
     hall.frequency.value = 800
@@ -378,7 +400,7 @@ export function createSound(
           break
         case 'pound':
           for (const delay of knocks(beat(event.visitor.cast), 1.5))
-            play('door_pound_steel', { gain: 1.2, delay, rate: 0.85 + Math.random() * 0.2, pan: event.visitor.x })
+            play('door_pound_steel', { gain: 0.5, delay, rate: 0.85 + Math.random() * 0.2, pan: event.visitor.x })
           play('glass_scratch', { gain: 0.4, delay: 0.5 })
           break
         case 'knock':
@@ -390,7 +412,7 @@ export function createSound(
           tone(52, 0.7, 0.1, 0.05)
           break
         case 'caught':
-          play('breach_jumpscare', { gain: 1.6 })
+          play('breach_jumpscare', { gain: 2.1 })
           break
         case 'ground':
           tone(659, 1.4, 0.1)

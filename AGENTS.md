@@ -13,6 +13,7 @@ A one-button horror game. The player stands in an elevator and rides down a stor
 | `npm run build && node tools/capture.ts shots [flow,descent,cast,moods,tells,layers,polish,end,phone,quick] [1280x720]` | muted screenshots of the built game. `bash tools/browser-setup.sh` installs the browser on Linux |
 | `node tools/ride.ts` | plays a whole ride of the built game and captures every floor |
 | `node tools/gait.ts shots/gait [all\|clerk,nurse] [walk\|run]` | frame strips of each walk and the drift of planted feet |
+| `node tools/listen.ts` | records eight scenes with sound, prints how loud each gets and fails when one clips or drowns the jump scare (needs ffmpeg) |
 | `node tools/shimmer.ts` | measures flicker between frames and writes a heat map |
 | `node tools/film.ts` | films the gameplay in `tools/script.ts` with the overlay and sound (needs ffmpeg) |
 | `npm run build && npm run play` | plays the built game with real input inside a sandboxed frame. `npm run play -- <address>` does the same on a hosted copy |
