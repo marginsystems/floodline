@@ -38,6 +38,16 @@ const cue = (page: Page, c: Cue): Promise<void> =>
     if (c.do === 'skip') hook.skip(c.stop, true)
     if (c.do === 'finish') hook.finish(c.saved)
     if (c.do === 'wait') hook.advance(c.seconds)
+    if (c.do === 'until') {
+      const reached = (): boolean => {
+        const world = hook.world()
+        if (c.moment === 'halted') return world.visitors.some((v) => v.halted)
+        if (c.moment === 'changed') return world.visitors.some((v) => v.shown > 0)
+        return world.phase === c.moment
+      }
+      for (let i = 0; i < 1500 && !reached(); i++) hook.advance(1 / 60)
+      if (!reached()) throw Error(`never ${c.moment}`)
+    }
     if (c.do === 'press') hook.press()
     if (c.do === 'strike') hook.strike()
     if (c.do === 'auto') hook.auto(c.on)
@@ -58,12 +68,19 @@ const takeOver = (page: Page): Promise<void> =>
     }
     const style = document.createElement('style')
     style.textContent = `#mute,#hint{display:none}
-#slate{position:fixed;inset:0;z-index:9;pointer-events:none;display:grid;place-items:center;text-align:center}
-#slate p{position:absolute;top:34px;margin:0;padding:8px 26px 12px;border-radius:4px;background:rgba(6,6,6,.6);font:italic 44px/1.2 Georgia,'DejaVu Serif',serif;color:#f3ecdc;text-shadow:0 2px 10px #000}
-#slate i{position:absolute;inset:0;background:#000}`
+body.bare>:not(#game,#slate){visibility:hidden!important}
+#slate{position:fixed;inset:0;z-index:9;pointer-events:none;text-align:center;font-family:Georgia,'DejaVu Serif',serif;color:#f3ecdc}
+#slate i{position:absolute;inset:0;background:#000}
+#slate p{position:absolute;left:0;right:0;bottom:54px;margin:0;font-size:50px;line-height:1.15;text-shadow:0 0 4px #000,0 2px 14px #000,0 0 40px #000}
+#slate p+p{font-style:italic;font-size:42px;color:#ff9d8a}
+#slate h1{position:absolute;left:0;right:0;top:232px;margin:0;font-size:136px;line-height:1;font-weight:400;letter-spacing:.14em;text-indent:.14em;text-shadow:0 0 34px rgba(255,70,40,.5),0 4px 24px #000}
+#slate b,#slate small{position:absolute;left:0;right:0;font-weight:400}
+#slate b{top:406px;font-size:44px;text-shadow:0 2px 14px #000}
+#slate small{top:472px;font-size:30px;color:#cfc4ad;text-shadow:0 2px 14px #000}`
     const layer = document.createElement('section')
     layer.id = 'slate'
-    layer.innerHTML = '<p></p><i></i>'
+    layer.innerHTML =
+      '<i></i><p></p><p></p><h1>FLOODLINE</h1><b>Play it free in your browser</b><small>openwebarcade.com &nbsp;&middot;&nbsp; built with Three.js</small>'
     document.head.append(style)
     document.body.append(layer)
   })
@@ -80,18 +97,29 @@ const grab = async (page: Page, shot: Shot, t: number, seconds: number): Promise
         const k = Math.min(1, Math.max(0, x))
         return k * k * (3 - 2 * k)
       }
-      const [caption, dark] = [...layer.children].filter((e): e is HTMLElement => e instanceof HTMLElement)
-      const [from, to] = shot.caption?.at ?? [0, 0]
-      const a = shot.caption ? (from <= 0 ? 1 : ease((t - from) / 0.3)) * (1 - ease((t - to + 0.3) / 0.3)) : 0
-      caption.textContent = shot.caption?.text ?? ''
-      caption.style.opacity = String(a)
-      caption.style.transform = `translateY(${(1 - a) * -8}px)`
-      dark.style.opacity = String(
-        Math.max(
-          shot.fadeIn ? 1 - ease(t / shot.fadeIn) : 0,
-          shot.fadeOut ? ease((t - shot.seconds + shot.fadeOut) / shot.fadeOut) : 0,
-        ),
+      const [dark, caption, voice, name, line, place] = [...layer.children].filter(
+        (e): e is HTMLElement => e instanceof HTMLElement,
       )
+      for (const [words, element] of [
+        [shot.caption, caption],
+        [shot.voice, voice],
+      ] as const) {
+        const [from, to] = words?.at ?? [0, 0]
+        const a = words ? (from <= 0 ? 1 : ease((t - from) / 0.25)) * (1 - ease((t - to + 0.2) / 0.2)) : 0
+        element.textContent = words?.text ?? ''
+        element.style.opacity = String(a)
+        element.style.transform = `translateY(${(1 - a) * 8}px)`
+      }
+      const flicker = Math.min(ease(t / 0.08), 1 - 0.75 * ease((t - 0.16) / 0.05) * (1 - ease((t - 0.26) / 0.06)))
+      name.style.opacity = String(shot.title ? flicker : 0)
+      name.style.transform = `scale(${1 + 0.012 * t})`
+      line.style.opacity = String(shot.title ? ease((t - 0.7) / 0.5) : 0)
+      place.style.opacity = String(shot.title ? ease((t - 1.1) / 0.5) : 0)
+      dark.style.opacity = String(Math.max(shot.dim ?? 0, shot.fadeIn ? 1 - ease(t / shot.fadeIn) : 0))
+      layer.style.opacity = '1'
+      document.documentElement.style.filter = shot.fadeOut
+        ? `brightness(${1 - ease((t - shot.seconds + shot.fadeOut) / shot.fadeOut)})`
+        : ''
     },
     [shot, t, seconds] as const,
   )
@@ -101,23 +129,35 @@ const grab = async (page: Page, shot: Shot, t: number, seconds: number): Promise
 const kit = mode === 'join' ? null : await harness(out, port)
 const parts: string[] = []
 let total = 0
-let dawn = Infinity
 const hits: number[] = []
 const nameOf = (i: number, shot: Shot): string => `${out}/${String(i).padStart(2, '0')}-${shot.name}`
+
+function frames(index: number): number {
+  const until = (end: number): number =>
+    Math.round(SHOTS.slice(0, end).reduce((sum, shot) => sum + shot.seconds, 0) * fps)
+  return until(index + 1) - until(index)
+}
 
 async function film(page: Page): Promise<void> {
   for (const [i, shot] of SHOTS.entries()) {
     if (chosen && !chosen.includes(shot.name)) continue
     const began = Date.now()
     await cue(page, { do: 'auto', on: false })
-    for (const c of shot.setup) await cue(page, c)
+    await page.evaluate((bare) => {
+      window.floodline?.angle(null)
+      document.body.classList.toggle('bare', bare)
+    }, shot.bare ?? false)
+    const count = frames(i)
+    const listen = (): Promise<void> => page.evaluate((s) => window.floodline?.listen(s), count / fps)
+    for (const c of shot.setup) await (c.do === 'listen' ? listen() : cue(page, c))
+    if (shot.angle) await page.evaluate((a) => window.floodline?.angle(a), { ...shot.angle, seconds: shot.seconds })
     await page.evaluate(() => {
       window.floodline?.frame(1 / 60)
       window.reel?.roll(0)
       window.reel?.roll(5000)
     })
-    const count = Math.round(shot.seconds * fps)
-    await page.evaluate((s) => window.floodline?.listen(s), count / fps)
+    const early = shot.setup.some((c) => c.do === 'listen')
+    if (!early) await listen()
     const file = nameOf(i, shot)
     const encoder = spawn(
       ffmpeg,
@@ -167,7 +207,7 @@ async function film(page: Page): Promise<void> {
       '-i',
       `${file}.wav`,
       '-af',
-      `volume=${shot.gain ?? 1},afade=t=in:d=0.04,afade=t=out:st=${length - 0.06}:d=0.06`,
+      `volume=${shot.gain ?? 1},afade=t=in:d=${early ? 0.003 : 0.04},afade=t=out:st=${length - 0.06}:d=0.06`,
       '-c:v',
       'copy',
       '-c:a',
@@ -196,13 +236,12 @@ if (chosen) process.exit(process.exitCode ?? 0)
 for (const [i, shot] of SHOTS.entries()) {
   parts.push(`${nameOf(i, shot)}.mkv`)
   if (shot.hit) hits.push(total)
-  if (shot.dawn) dawn = total
-  total += Math.round(shot.seconds * fps) / fps
+  total += frames(i) / fps
 }
 
 writeFileSync(`${out}/parts.txt`, parts.map((p) => `file '${p.split('/').pop()}'`).join('\n'))
 run(['-f', 'concat', '-safe', '0', '-i', `${out}/parts.txt`, '-c', 'copy', `${out}/joined.mkv`])
-writeScore(`${out}/score.wav`, { seconds: total, dawn: Math.min(dawn, total), hits })
+writeScore(`${out}/score.wav`, { seconds: total, dawn: total, hits })
 run([
   '-i',
   `${out}/joined.mkv`,
